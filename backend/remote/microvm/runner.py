@@ -54,6 +54,9 @@ SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
 MAX_KERNEL_EXTRACT_BYTES = 256 * 1024 * 1024
 BALLOON_DEVICE = "virtio-balloon-device"
+RUNTIME_REQUIRED_FILES = {
+    "busybox", "virtme/__init__.py", "virtme/resources.py", "virtme/commands/run.py",
+}
 
 
 class UnavailableError(RuntimeError):
@@ -638,20 +641,32 @@ def install_kernel(cache, artifact):
     return kernel
 
 
+def runtime_cache_matches(destination, identity):
+    # The marker can outlive package files in the temporary cache.
+    try:
+        installed = json.loads((destination / "installed.json").read_text(encoding="utf-8"))
+        files = installed.pop("files")
+        if installed != identity or not RUNTIME_REQUIRED_FILES.issubset(files):
+            return False
+        for name, size in files.items():
+            candidate = destination / name
+            metadata = candidate.lstat()
+            if metadata.st_size != size or not stat.S_ISREG(metadata.st_mode):
+                return False
+        return True
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return False
+
+
 def install_runtime(cache, release):
     identity = {key: release[key] for key in ("version", "runtime", "busybox")}
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
     destination = cache / (release["version"] + "-" + digest)
-    marker = destination / "installed.json"
-    if marker.is_file():
-        installed = json.loads(marker.read_text(encoding="utf-8"))
-        if all(
-            installed.get(key) == release[key]
-            for key in ("version", "runtime", "busybox")
-        ):
-            return destination
+    if runtime_cache_matches(destination, identity):
+        return destination
     with tempfile.TemporaryDirectory(prefix="install-", dir=cache) as temporary:
         staging = Path(temporary)
+        files = {}
         with zipfile.ZipFile(io.BytesIO(download(release["runtime"]))) as wheel:
             if sum(member.file_size for member in wheel.infolist()) > 32 * 1024 * 1024:
                 raise RuntimeError(
@@ -669,6 +684,7 @@ def install_runtime(cache, release):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(wheel.read(member))
                     target.chmod((member.external_attr >> 16) & 0o777 or 0o600)
+                    files[member.filename] = member.file_size
         with tarfile.open(
             fileobj=io.BytesIO(download(release["busybox"])), mode="r:gz"
         ) as package:
@@ -678,8 +694,13 @@ def install_runtime(cache, release):
             busybox = staging / "busybox"
             busybox.write_bytes(package.extractfile(member).read())
             busybox.chmod(0o700)
+            files["busybox"] = member.size
 
-        (staging / "installed.json").write_text(json.dumps(release), encoding="utf-8")
+        if not RUNTIME_REQUIRED_FILES.issubset(files):
+            raise RuntimeError("MicroVM runtime archive is missing required files")
+        (staging / "installed.json").write_text(
+            json.dumps(dict(identity, files=files)), encoding="utf-8"
+        )
         if destination.exists():
             shutil.rmtree(destination)
         os.rename(staging, destination)

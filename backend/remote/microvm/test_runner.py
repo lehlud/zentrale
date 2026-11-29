@@ -410,6 +410,9 @@ class MicroVMRunnerTests(unittest.TestCase):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as wheel:
             wheel.writestr("virtme/guest/virtme-init", "fixture")
+            wheel.writestr("virtme/__init__.py", "")
+            wheel.writestr("virtme/resources.py", "fixture resources")
+            wheel.writestr("virtme/commands/run.py", "fixture runner")
         package = io.BytesIO()
         with tarfile.open(fileobj=package, mode="w:gz") as bundle:
             member = tarfile.TarInfo("bin/busybox.static")
@@ -420,16 +423,28 @@ class MicroVMRunnerTests(unittest.TestCase):
             "runtime": {},
             "busybox": {"member": "bin/busybox.static"},
         }
-        with patch.object(
-            runner, "download", side_effect=[archive.getvalue(), package.getvalue()]
-        ) as download:
+        artifacts = [archive.getvalue(), package.getvalue()]
+        with patch.object(runner, "download", side_effect=artifacts * 3) as download:
             runtime = runner.install_runtime(self.cache, release)
             self.assertEqual(runner.install_runtime(self.cache, release), runtime)
             self.assertEqual(download.call_count, 2)
 
+            # The marker may outlive package files in the temporary cache.
+            resources = runtime / "virtme/resources.py"
+            resources.unlink()
+            self.assertEqual(runner.install_runtime(self.cache, release), runtime)
+            self.assertEqual(resources.read_text(), "fixture resources")
+
+            # A half-written marker or package must also be recoverable.
+            (runtime / "installed.json").write_text("{")
+            self.assertEqual(runner.install_runtime(self.cache, release), runtime)
+            self.assertEqual(download.call_count, 6)
+
         self.assertEqual((runtime / "busybox").read_bytes(), b"busybox")
         self.assertEqual(stat.S_IMODE((runtime / "busybox").stat().st_mode), 0o700)
-        self.assertEqual(json.loads((runtime / "installed.json").read_text()), release)
+        marker = json.loads((runtime / "installed.json").read_text())
+        self.assertEqual(marker.pop("files")["virtme/__init__.py"], 0)
+        self.assertEqual(marker, release)
 
     def test_command_data_and_host_paths_never_become_hypervisor_options(self):
         workspace = self.root / "project 'quoted',option = value"

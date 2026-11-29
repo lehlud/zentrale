@@ -233,6 +233,9 @@ class AlpineRepositoryTests(unittest.TestCase):
         wheel = io.BytesIO()
         with zipfile.ZipFile(wheel, "w") as bundle:
             bundle.writestr("virtme/guest/virtme-init", "fixture")
+            bundle.writestr("virtme/__init__.py", "")
+            bundle.writestr("virtme/resources.py", "fixture resources")
+            bundle.writestr("virtme/commands/run.py", "fixture runner")
         data, apk = package()
         release = dict(self.release, busybox=dict(self.release["busybox"], apk=apk))
         with patch.object(runner, "download", side_effect=[wheel.getvalue(), data, wheel.getvalue(), data]):
