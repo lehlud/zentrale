@@ -150,6 +150,9 @@ func (server *Server) side(request echo.Context) error {
 				return nil
 			}
 		case question := <-questions:
+			if current, ok := server.Auth.User(token); !ok || server.projectAgentAccess(current, request.Param("agent"), true) != nil {
+				return nil
+			}
 			if question.Type != "question" || len(question.ID) == 0 || len(question.ID) > 64 || len(question.Text) > 16000 || busy || seen[question.ID] {
 				if !write(map[string]any{"type": "error", "id": question.ID, "error": "Question invalid, duplicated or another answer is still running."}) {
 					return nil

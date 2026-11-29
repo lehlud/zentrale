@@ -21,6 +21,7 @@ import (
 )
 
 type HostKeyError struct {
+	OwnerID                                 string
 	Host, Fingerprint, PublicKey            string
 	RepositorySourceID, PreviousFingerprint string
 }

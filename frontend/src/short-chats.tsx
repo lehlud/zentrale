@@ -5,9 +5,10 @@ import { AgentComposer } from "./agent-composer";
 import { AgentView } from "./agent-view";
 import { useAPI, useQuery } from "./api";
 import { ChatModelSelect, chatModelFields } from "./chat-model-select";
-import type { ModelChoice } from "./generated";
+import type { ModelChoice, ModelProvider } from "./generated";
 import { Icon } from "./icons";
 import { modelSelectionKey, type ModelSelection } from "./model-selection";
+import { ModelChooser } from "./models";
 import { useRoute } from "./navigation";
 import { useI18n } from "./preferences";
 import { RenameConversation } from "./rename-conversation";
@@ -30,24 +31,41 @@ function NewShortChat() {
   const { t } = useI18n();
   const draftURL = location.href;
   const [choice, setChoice] = useState<ModelSelection>();
+  const [picking, setPicking] = useState(false);
   const { data, error } = useQuery<{
     shortChatModelOptions: {
       presets: ModelChoice[] | null;
       defaults: { main: ModelChoice };
     };
+    modelProviders: ModelProvider[];
   }>(`{
     shortChatModelOptions {
       presets { ${chatModelFields} contextWindow }
       defaults { main { ${chatModelFields} contextWindow } }
     }
+    modelProviders(includePersonal:true) { id name personal }
   }`);
   const options = data?.shortChatModelOptions;
+  const privateProviders = (data?.modelProviders ?? []).filter(
+    (provider) => provider.personal,
+  );
+  const privateProvider = privateProviders.find(
+    (provider) => provider.id === choice?.providerId,
+  );
   const presets = options?.presets ?? [];
   const selected =
     choice &&
-    presets.find(
+    (presets.find(
       (preset) => modelSelectionKey(preset) === modelSelectionKey(choice),
-    );
+    ) ??
+      (privateProvider
+        ? {
+            ...choice,
+            providerName: privateProvider.name,
+            displayName: choice.modelId,
+            contextWindow: null,
+          }
+        : undefined));
 
   return (
     <section data-short-chat-draft>
@@ -56,13 +74,29 @@ function NewShortChat() {
         {options && (
           <div className="min-w-0 max-w-[70%]">
             <ChatModelSelect
-              presets={presets}
+              presets={
+                selected && privateProvider ? [selected, ...presets] : presets
+              }
               value={selected ?? options.defaults.main}
               onChange={setChoice}
             />
           </div>
         )}
+        {privateProviders.length > 0 && (
+          <Button size="sm" variant="ghost" onPress={() => setPicking(true)}>
+            {t("Persönliches Modell")}
+          </Button>
+        )}
       </header>
+      {picking && (
+        <ModelChooser
+          title={t("Persönliches Modell")}
+          providers={privateProviders}
+          value={choice ?? { providerId: "", modelId: "", reasoningLevel: "" }}
+          onChange={setChoice}
+          onClose={() => setPicking(false)}
+        />
+      )}
       <Failure message={error} />
       <div className="mx-auto max-w-xl px-2 pt-[min(15vh,8rem)] pb-40 text-center">
         <h1 className="text-2xl font-medium tracking-tight">

@@ -99,6 +99,10 @@ func (engine *Engine) StartProjectMove(id, machineID, poolID string) error {
 		if err := engine.Remote.Connector.RequireWorkTarget(machineID); err != nil {
 			return err
 		}
+		machine, err := engine.Remote.Connector.Machine(machineID)
+		if err != nil || machine.OwnerID != "" && machine.OwnerID != from.Owner() {
+			return errors.New("machine is not available in this project")
+		}
 	} else {
 		var pool domain.Pool
 		if err := engine.Store.Load("pool", poolID, &pool); err != nil {

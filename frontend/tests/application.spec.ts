@@ -785,7 +785,10 @@ test("Modal automatic setup only requires an API token pair", async ({
 test("Modal supports separate proxy and API token pairs", async ({ page }) => {
   await authenticate(page);
   await page.goto("/#/providers");
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", {
+    name: "Provider konfigurieren",
+    exact: true,
+  });
   const input = (label: string) => dialog.getByLabel(label, { exact: true });
   const save = dialog.getByRole("button", { name: "Speichern", exact: true });
   for (const native of [false, true]) {
@@ -793,9 +796,9 @@ test("Modal supports separate proxy and API token pairs", async ({ page }) => {
       .getByRole("button", { name: "Provider hinzufügen", exact: true })
       .click();
     await dialog.locator('[data-field="kind"]').getByRole("button").click();
-    await dialog.getByRole("option", { name: "Modal", exact: true }).click();
+    await page.getByRole("option", { name: "Modal", exact: true }).click();
     await dialog.getByRole("button", { name: /Modal-Zugang/ }).click();
-    await dialog
+    await page
       .getByRole("option", {
         name: native
           ? "API-Token (Modal-Funktion)"

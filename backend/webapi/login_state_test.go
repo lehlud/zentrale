@@ -20,6 +20,9 @@ func TestLoginStateQueriesAuthenticatedReadonlyAndServerPushed(t *testing.T) {
 	if data := requireData(t, f.query(t, providerQuery, nil)); data["providerLogin"] != nil {
 		t.Fatal(data)
 	}
+	if err := f.engine.Store.Save("provider", "provider-one", "", domain.Provider{ID: "provider-one", Kind: "openai"}); err != nil {
+		t.Fatal(err)
+	}
 	transaction := providerlogin.Transaction{
 		Session:               domain.ProviderLogin{ID: "device-one", ProviderID: "provider-one", Method: "device", Status: "pending", Interval: 5, ExpiresAt: time.Now().Add(time.Minute)},
 		DeviceAuthorizationID: "SECRET-device", CodeVerifier: "SECRET-verifier",

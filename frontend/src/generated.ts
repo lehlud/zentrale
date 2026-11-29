@@ -126,6 +126,7 @@ export type FileShareCheck = {
 };
 export type FileShareConfig = {
   endpoint: string;
+  excludedUserIds: Array<string>;
   hostKeySha256: string;
   id: string;
   name: string;
@@ -137,6 +138,7 @@ export type FileShareConfig = {
 };
 export type FileShareConfigInput = {
   endpoint?: string | null;
+  excludedUserIds?: Array<string> | null;
   hostKeySha256?: string | null;
   id?: string | null;
   name?: string | null;
@@ -353,6 +355,7 @@ export type Machine = {
   keyId: number;
   microVMCommand: string;
   name: string;
+  ownerId: string;
   port: number;
   properties: Array<string>;
   quotaCommand: Array<string>;
@@ -378,6 +381,7 @@ export type MachineInput = {
   keyId?: number | null;
   microVMCommand?: string | null;
   name?: string | null;
+  ownerId?: string | null;
   port?: number | null;
   properties?: Array<string> | null;
   quotaCommand?: Array<string> | null;
@@ -446,6 +450,7 @@ export type ModelPresetPolicy = {
 export type ModelProvider = {
   id: string;
   name: string;
+  personal: boolean;
 };
 export type Mutation = {
   answerQuestion: boolean | null;
@@ -574,6 +579,7 @@ export type Project = {
   name: string;
   ownerId: string;
   poolIds: Array<string>;
+  readOnlyMemberIds: Array<string>;
   repositoryCheckoutPaths: Array<string>;
   repositoryId: string;
   repositoryName: string;
@@ -600,6 +606,7 @@ export type ProjectInput = {
 };
 export type ProjectMember = {
   name: string;
+  readOnly: boolean;
   username: string;
 };
 export type ProjectMove = {
@@ -630,6 +637,7 @@ export type Provider = {
   name: string;
   oauthClientId: string;
   oauthProjectId: string;
+  ownerId: string;
   promptCacheMode: string;
   responsesTransport: string;
 };
@@ -644,6 +652,7 @@ export type ProviderInput = {
   oauthClientId?: string | null;
   oauthClientSecret?: string | null;
   oauthProjectId?: string | null;
+  ownerId?: string | null;
   promptCacheMode?: string | null;
   responsesTransport?: string | null;
 };
@@ -793,6 +802,7 @@ export type SourceInput = {
 export type SSHHostKey = {
   fingerprint: string;
   host: string;
+  ownerId: string;
   previousFingerprint: string;
   publicKey: string;
   repositorySourceId: string;

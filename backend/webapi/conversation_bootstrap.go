@@ -9,10 +9,8 @@ import (
 )
 
 // conversationBootstrapField combines project selection and compact transcript
-// loading into one authenticated request. This single-user installation uses
-// the same session authorization as the existing project/agent query roots
-// (schema.go, queries.go). Explicit agent selections must additionally belong
-// to the requested project, before any nested transcript resolver is invoked.
+// loading into one authenticated request. Explicit agent selections must belong
+// to the requested project before any nested transcript resolver is invoked.
 func (builder *schemaBuilder) conversationBootstrapField(queries graphql.Fields) *graphql.Field {
 	server := builder.server
 	fields := graphql.Fields{

@@ -17,7 +17,7 @@ import { HostKeyTrust } from "./ssh-trust";
 import { Failure } from "./ui";
 
 const checkFields =
-  "connected error hostKey{host fingerprint publicKey} sandbox{machineId mode level checkedAt error}";
+  "connected error hostKey{host fingerprint publicKey ownerId} sandbox{machineId mode level checkedAt error}";
 
 function ready(check: MachineConnectionCheck) {
   return check.connected && !check.error && !check.sandbox.error;

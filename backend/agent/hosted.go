@@ -32,8 +32,20 @@ func (engine *Engine) runHostedModel(ctx context.Context, record domain.Agent, r
 	if record.Role == "approver" {
 		return nil, errors.New("only working agents can request hosted inference")
 	}
+	owner := record.ChatOwnerID
+	if record.ProjectID != "" {
+		var project domain.Project
+		if err := engine.Store.Load("project", record.ProjectID, &project); err != nil {
+			return nil, err
+		}
+		// Catalog models are explicitly selected for a conversation. Arbitrary
+		// hosted runs have no such binding and stay with the owner's workspace.
+		if len(project.MemberIDs) == 0 {
+			owner = project.Owner()
+		}
+	}
 	if len(request.Arguments) == 0 {
-		rows, err := engine.Store.ListFields("provider", nil, 500, 0, []string{"id", "name", "kind", "credential", "connected"})
+		rows, err := engine.Store.ScopedResourceFields("provider", owner, true, 500, 0, []string{"id", "name", "kind", "credential", "connected"})
 		if err != nil {
 			return nil, err
 		}
@@ -56,6 +68,9 @@ func (engine *Engine) runHostedModel(ctx context.Context, record domain.Agent, r
 	provider, err := engine.hostedProvider(stringArg(request.Arguments, "providerId"))
 	if err != nil {
 		return nil, err
+	}
+	if provider.OwnerID != "" && provider.OwnerID != owner {
+		return nil, errors.New("inference provider is not available in this conversation")
 	}
 	target := stringArg(request.Arguments, "target")
 	if err := hosted.ValidateTarget(provider.Kind, target); err != nil {

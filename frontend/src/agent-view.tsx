@@ -213,7 +213,7 @@ export function AgentView({
             {current?.name || t("Kurzchat")}
           </h1>
           {branchSwitcher}
-          {current?.status === "running" && (
+          {!readOnly && current?.status === "running" && (
             <Button
               variant="ghost"
               onPress={() =>
@@ -254,6 +254,15 @@ export function AgentView({
             </Dropdown>
           )}
         </header>
+      )}
+      {readOnly && data?.goal && current?.role === "main" && (
+        <AgentGoal
+          compact
+          readOnly
+          goal={data.goal}
+          working={current.status === "running"}
+          reviewing={data.agentRunState?.phase === "goal_review"}
+        />
       )}
       <Failure message={exportAction.error} />
       <div
@@ -322,7 +331,11 @@ export function AgentView({
               question.status === "open" && current?.role === "main",
           )
           .map((question) => (
-            <AgentQuestion key={question.id} question={question} />
+            <AgentQuestion
+              key={question.id}
+              question={question}
+              readOnly={readOnly}
+            />
           ))}
         {data?.jobs.some((job) => job.status === "running") && (
           <section className="my-5 border-t border-border pt-4">
@@ -331,10 +344,11 @@ export function AgentView({
             </h2>
             <JobsPanel
               jobs={data.jobs.filter((job) => job.status === "running")}
+              readOnly={readOnly}
             />
           </section>
         )}
-        {connectionChallenge && (
+        {connectionChallenge && !readOnly && (
           <div className="my-4">
             <HostKeyTrust
               challenge={connectionChallenge}
@@ -354,7 +368,10 @@ export function AgentView({
           onRetry={
             error
               ? () => api.refresh()
-              : agentFailure && !policyBlocked && current?.role !== "approver"
+              : agentFailure &&
+                  !readOnly &&
+                  !policyBlocked &&
+                  current?.role !== "approver"
                 ? resume
                 : undefined
           }
@@ -368,7 +385,7 @@ export function AgentView({
             )}
           </p>
         )}
-        {canContinue && (
+        {canContinue && !readOnly && (
           <Button
             variant="ghost"
             size="sm"

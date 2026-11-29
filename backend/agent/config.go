@@ -20,13 +20,21 @@ func (engine *Engine) SaveMachine(machine domain.Machine) (domain.Machine, error
 	if machine.ID == "" {
 		machine.ID = NewID()
 	}
+	var previous domain.Machine
+	if err := engine.Store.Load("machine", machine.ID, &previous); err == nil {
+		if previous.OwnerID != machine.OwnerID {
+			return machine, errors.New("machine belongs to another resource scope")
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return machine, err
+	}
 
 	machine = remote.WithMachineDefaults(machine)
 	if err := remote.ValidateMachine(machine); err != nil {
 		return machine, err
 	}
 
-	if _, err := engine.Store.PrivateKey(machine.KeyID); err != nil {
+	if owner, err := engine.Store.SSHKeyOwner(machine.KeyID); err != nil || owner != machine.OwnerID {
 		return machine, errors.New("unknown SSH key")
 	}
 
@@ -43,6 +51,9 @@ func (engine *Engine) SaveMachine(machine domain.Machine) (domain.Machine, error
 		candidate, err := engine.Remote.Connector.Machine(id)
 		if err != nil {
 			return err
+		}
+		if candidate.OwnerID != machine.OwnerID {
+			return errors.New("jump host must belong to the same resource scope")
 		}
 
 		for _, jump := range candidate.Jumps {
@@ -121,8 +132,12 @@ func (engine *Engine) SavePoolConfiguration(id, data string) (domain.Pool, error
 				return pool, errors.New("pool jump hosts must reference standalone machines")
 			}
 
-			if _, err := engine.Remote.Connector.Machine(jump); err != nil {
+			host, err := engine.Remote.Connector.Machine(jump)
+			if err != nil {
 				return pool, err
+			}
+			if host.OwnerID != "" {
+				return pool, errors.New("a global pool requires global jump hosts")
 			}
 		}
 	}
@@ -193,6 +208,7 @@ func (engine *Engine) SaveProjectContext(ctx context.Context, project domain.Pro
 			return project, errors.New("project owner required")
 		}
 		project.OwnerID, project.MemberIDs, project.Archived = previous.Owner(), previous.MemberIDs, previous.Archived
+		project.ReadOnlyMemberIDs = previous.ReadOnlyMemberIDs
 		if project.Archived {
 			return project, errors.New("project is archived")
 		}
@@ -245,6 +261,10 @@ func (engine *Engine) SaveProjectContext(ctx context.Context, project domain.Pro
 	for _, id := range project.MachineIDs {
 		if err := engine.Remote.Connector.RequireWorkTarget(id); err != nil {
 			return project, err
+		}
+		machine, err := engine.Remote.Connector.Machine(id)
+		if err != nil || machine.OwnerID != "" && machine.OwnerID != project.Owner() {
+			return project, errors.New("machine is not available in this project")
 		}
 	}
 
@@ -325,7 +345,7 @@ func (engine *Engine) SaveSource(source domain.Source) (domain.Source, error) {
 		return source, err
 	}
 
-	if _, err := engine.Store.PrivateKey(source.KeyID); err != nil {
+	if owner, err := engine.Store.SSHKeyOwner(source.KeyID); err != nil || owner != "" {
 		return source, errors.New("unknown source SSH key")
 	}
 

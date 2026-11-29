@@ -15,6 +15,7 @@ import (
 
 	"github.com/lehlud/zentrale/domain"
 	"github.com/lehlud/zentrale/hosted"
+	"github.com/lehlud/zentrale/netguard"
 	"github.com/lehlud/zentrale/providerlogin"
 )
 
@@ -92,6 +93,21 @@ func New() *HTTPClient {
 	return &HTTPClient{
 		HTTP: &http.Client{},
 	}
+}
+
+var personalProviderHTTP = func() *http.Client {
+	client := netguard.HTTPClient(false)
+	// Inference streams have their own activity and request deadlines.
+	client.Timeout = 0
+	client.Transport.(*http.Transport).ResponseHeaderTimeout = 0
+	return client
+}()
+
+func (client *HTTPClient) httpForProvider(provider domain.Provider) *http.Client {
+	if provider.OwnerID != "" {
+		return personalProviderHTTP
+	}
+	return client.HTTP
 }
 
 var defaults = map[string]string{
@@ -190,6 +206,9 @@ func Validate(configuration *domain.Provider) error {
 		u.Hostname() != "::1" {
 		return errors.New("remote provider URL requires HTTPS")
 	}
+	if configuration.OwnerID != "" && u.Scheme != "https" {
+		return errors.New("personal provider URL requires HTTPS")
+	}
 
 	return nil
 }
@@ -267,7 +286,7 @@ func (client *HTTPClient) post(
 		stream.singleAttempt = callbacks[0].singleAttempt
 	}
 
-	result, failure := client.postWithRetry(req, stream)
+	result, failure := client.postWithRetry(client.httpForProvider(configuration), req, stream)
 
 	return result, sanitizeResponseFailure(failure, configuration)
 }

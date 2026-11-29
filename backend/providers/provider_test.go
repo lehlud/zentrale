@@ -12,6 +12,26 @@ import (
 	"github.com/lehlud/zentrale/domain"
 )
 
+func TestPersonalProviderCannotReachLoopback(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer server.Close()
+	client := New()
+	client.HTTP = server.Client()
+	for _, transport := range []string{"http", "websocket"} {
+		request := Request{
+			Config:        domain.Provider{OwnerID: "account", Kind: "openai", BaseURL: server.URL, ResponsesTransport: transport},
+			Model:         domain.LanguageModel{ID: "test"},
+			SingleAttempt: transport == "http",
+		}
+		if _, err := client.Complete(t.Context(), request); err == nil || calls.Load() != 0 {
+			t.Fatalf("%s reached loopback: calls=%d error=%v", transport, calls.Load(), err)
+		}
+	}
+}
+
 func TestFeatherlessRewriteBoundsOutputAndDoesNotRetry(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

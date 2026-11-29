@@ -17,19 +17,21 @@ const fileShareKind = "file_share"
 // FileShareConfig is the administrative projection. The complete definition,
 // including credentials, lives separately in the encrypted credential store.
 type FileShareConfig struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Protocol      string   `json:"protocol"`
-	Endpoint      string   `json:"endpoint"`
-	Root          string   `json:"root"`
-	Username      string   `json:"username"`
-	HostKeySHA256 string   `json:"hostKeySha256"`
-	Restricted    bool     `json:"restricted"`
-	UserIDs       []string `json:"userIds"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Protocol        string   `json:"protocol"`
+	Endpoint        string   `json:"endpoint"`
+	Root            string   `json:"root"`
+	Username        string   `json:"username"`
+	HostKeySHA256   string   `json:"hostKeySha256"`
+	Restricted      bool     `json:"restricted"`
+	UserIDs         []string `json:"userIds"`
+	ExcludedUserIDs []string `json:"excludedUserIds"`
 }
 
 func (config FileShareConfig) allows(userID string) bool {
-	return !config.Restricted || slices.Contains(config.UserIDs, userID)
+	return (!config.Restricted || slices.Contains(config.UserIDs, userID)) &&
+		!slices.Contains(config.ExcludedUserIDs, userID)
 }
 
 type chatFileShareInfo struct {
@@ -128,21 +130,28 @@ func (engine *Engine) prepareFileShare(config FileShareConfig, password *string)
 }
 
 func (engine *Engine) normalizeShareAccess(config *FileShareConfig) error {
-	if !config.Restricted {
-		config.UserIDs = []string{}
-		return nil
+	ids := slices.Clone(config.ExcludedUserIDs)
+	if config.Restricted {
+		if len(config.UserIDs) == 0 {
+			return errors.New("select at least one user for the file share")
+		}
+		if len(ids) != 0 {
+			return errors.New("choose either allowed or excluded file share users")
+		}
+		ids = slices.Clone(config.UserIDs)
 	}
-	if len(config.UserIDs) == 0 {
-		return errors.New("select at least one user for the file share")
-	}
-
-	ids := slices.Clone(config.UserIDs)
 	slices.Sort(ids)
-	config.UserIDs = slices.Compact(ids)
-	for _, id := range config.UserIDs {
+	ids = slices.Compact(ids)
+	for _, id := range ids {
 		if _, err := engine.Store.UserAccount(id); err != nil {
 			return errors.New("the file share selection contains an unknown user")
 		}
+	}
+	config.UserIDs, config.ExcludedUserIDs = []string{}, []string{}
+	if config.Restricted {
+		config.UserIDs = append(config.UserIDs, ids...)
+	} else {
+		config.ExcludedUserIDs = append(config.ExcludedUserIDs, ids...)
 	}
 	return nil
 }
@@ -172,6 +181,9 @@ func (engine *Engine) FileShares() ([]map[string]any, error) {
 		}
 		if row["userIds"] == nil {
 			row["userIds"] = []string{}
+		}
+		if row["excludedUserIds"] == nil {
+			row["excludedUserIds"] = []string{}
 		}
 	}
 	return rows, err
@@ -203,7 +215,7 @@ func (engine *Engine) chatFileShares(chatID string) ([]chatFileShareInfo, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := engine.Store.ListFields(fileShareKind, nil, 500, 0, []string{"id", "name", "protocol", "restricted", "userIds"})
+	rows, err := engine.Store.ListFields(fileShareKind, nil, 500, 0, []string{"id", "name", "protocol", "restricted", "userIds", "excludedUserIds"})
 	if err != nil {
 		return nil, err
 	}

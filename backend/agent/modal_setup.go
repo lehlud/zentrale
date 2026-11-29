@@ -19,6 +19,10 @@ const modalDeploying = "deploying"
 type modalDeployment struct{ cancel context.CancelFunc }
 
 func (engine *Engine) SetupModalHumanizer(tokenID, tokenSecret, model string) (domain.Provider, error) {
+	return engine.SetupModalHumanizerFor("", tokenID, tokenSecret, model)
+}
+
+func (engine *Engine) SetupModalHumanizerFor(ownerID, tokenID, tokenSecret, model string) (domain.Provider, error) {
 	suffix := "jialin"
 	switch model {
 	case "", hosted.ModalHumanizer:
@@ -34,11 +38,15 @@ func (engine *Engine) SetupModalHumanizer(tokenID, tokenSecret, model string) (d
 		return domain.Provider{}, err
 	}
 	id := "modal-humanizer-" + suffix
+	if ownerID != "" {
+		hash := sha256.Sum256([]byte(ownerID))
+		id = fmt.Sprintf("%s-%x", id, hash[:8])
+	}
 	var previous domain.Provider
 	if err := engine.loadProvider(id, &previous); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.Provider{}, err
 	}
-	if previous.ID != "" && previous.ModalModelID != model {
+	if previous.ID != "" && (previous.ModalModelID != model || previous.OwnerID != ownerID) {
 		return domain.Provider{}, errors.New("this provider ID is already in use")
 	}
 	tokenID, tokenSecret = strings.TrimSpace(tokenID), strings.TrimSpace(tokenSecret)
@@ -57,7 +65,8 @@ func (engine *Engine) SetupModalHumanizer(tokenID, tokenSecret, model string) (d
 		return previous, nil
 	}
 	provider := domain.Provider{
-		ID: id, Name: "Modal · " + model, Kind: "modal", AuthMode: "api", BillingMode: "metered",
+		OwnerID: ownerID,
+		ID:      id, Name: "Modal · " + model, Kind: "modal", AuthMode: "api", BillingMode: "metered",
 		Credential: credential, ModalModelID: model, CatalogStatus: modalDeploying,
 	}
 	// Use normal native-connection validation before retaining any credentials.
@@ -107,7 +116,7 @@ func (engine *Engine) startModalDeployment(provider domain.Provider) {
 			return
 		}
 		engine.Emit("provider", "", map[string]string{"id": provider.ID})
-		if err == nil {
+		if err == nil && provider.OwnerID == "" {
 			configured, failure := engine.Store.Setting("humanizer")
 			if failure == nil && configured == "" {
 				settings := domain.HumanizerSettings{Hosted: domain.HostedHumanizer{ProviderID: provider.ID, ModelID: provider.ModalModelID}}

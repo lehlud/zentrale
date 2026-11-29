@@ -23,7 +23,7 @@ export const olderMessagesQuery = `query($id:String!, $beforeId:String!) {
 
 export const shortChatTranscriptQuery = `query($id:String!) {
   agentInputs(agentId:$id) { id agentId projectId text mode status createdAt deliveredAt attachments { id name mimeType size path machineId } }
-  agentRunState(agentId:$id) { agentId phase error repositoryStep repositoryPercent repositoryDetail hostKey { host fingerprint publicKey repositorySourceId previousFingerprint } }
+  agentRunState(agentId:$id) { agentId phase error repositoryStep repositoryPercent repositoryDetail hostKey { host fingerprint publicKey ownerId repositorySourceId previousFingerprint } }
   agent(id:$id) { ${agentFields} contextWindow contextTokens }
   messages: recentMessages(agentId:$id) { ${messageFields} }
   questions(agentId:$id, limit:500) { id title options mode status answer agentId }

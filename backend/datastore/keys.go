@@ -34,6 +34,65 @@ func (i *Instance) GenerateSSHKey() (*SSHPrivKey, error) {
 	return key, nil
 }
 
+func (i *Instance) GenerateSSHKeyFor(ownerID string) (*SSHPrivKey, error) {
+	if ownerID == "" {
+		return i.GenerateSSHKey()
+	}
+	data, err := generateSSHKeyData()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := i.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	key := &SSHPrivKey{X509Data: data}
+	if err := tx.QueryRow(`INSERT INTO private_ssh_keys(x509_data) VALUES (?) RETURNING id`, data).Scan(&key.ID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`INSERT INTO personal_ssh_keys(key_id,owner_id) VALUES (?,?)`, key.ID, ownerID); err != nil {
+		return nil, err
+	}
+	return key, tx.Commit()
+}
+
+func (i *Instance) SSHKeyOwner(id int) (string, error) {
+	var owner string
+	err := i.readDB().QueryRow(`SELECT coalesce(p.owner_id,'') FROM private_ssh_keys AS k
+		LEFT JOIN personal_ssh_keys AS p ON p.key_id=k.id WHERE k.id=?`, id).Scan(&owner)
+	return owner, err
+}
+
+func (i *Instance) ListSSHKeysFor(ownerID string) ([]SSHPrivKey, error) {
+	return i.query[[]SSHPrivKey](`SELECT k.* FROM private_ssh_keys AS k
+		LEFT JOIN personal_ssh_keys AS p ON p.key_id=k.id WHERE coalesce(p.owner_id,'')=? ORDER BY k.id`, ownerID)
+}
+
+func (i *Instance) IsTrustedSSHKeyFor(ownerID string, data []byte) (bool, error) {
+	if ownerID == "" {
+		return i.IsTrustedSSHKey(data)
+	}
+	var trusted bool
+	err := i.readDB().QueryRow(`SELECT EXISTS (SELECT 1 FROM personal_known_ssh_keys WHERE owner_id=? AND x509_data=?)`, ownerID, data).Scan(&trusted)
+	return trusted, err
+}
+
+func (i *Instance) SetSSHKeyTrustFor(ownerID string, data []byte, trust bool) error {
+	if ownerID == "" {
+		if trust {
+			return i.TrustSSHKey(data)
+		}
+		return i.DistrustSSHKey(data)
+	}
+	if trust {
+		_, err := i.db.Exec(`INSERT INTO personal_known_ssh_keys(owner_id,x509_data) VALUES (?,?) ON CONFLICT DO NOTHING`, ownerID, data)
+		return err
+	}
+	_, err := i.db.Exec(`DELETE FROM personal_known_ssh_keys WHERE owner_id=? AND x509_data=?`, ownerID, data)
+	return err
+}
+
 func generateSSHKeyData() ([]byte, error) {
 	privkey, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	if err != nil {

@@ -1,60 +1,92 @@
-import { Link, Tabs } from "@heroui/react";
+import { Button, Link, Tabs } from "@heroui/react";
+import { useState } from "react";
 
 import { useAPI, useQuery } from "./api";
 import { ChatModelSelect, chatModelFields } from "./chat-model-select";
-import type { ModelChoice, Provider } from "./generated";
+import type { ModelChoice, ModelProvider } from "./generated";
 import { PresetSelect } from "./model-presets";
 import type { ModelSelection, ModelSelections } from "./model-selection";
-import { ModelChoiceForm } from "./models";
+import { ModelChooser, ModelChoiceForm } from "./models";
 import { useI18n } from "./preferences";
 import { Failure, Inspect, Loading, useAction } from "./ui";
 
-const projectModelQuery = `query($agentId:String!) {
+const projectModelQuery = `query($agentId:String!,$projectId:String!) {
   conversationModels(agentId:$agentId) {
     main { providerId modelId reasoningLevel }
     approver { providerId modelId reasoningLevel }
   }
   conversationModelPresets(agentId:$agentId) { providerId modelId reasoningLevel }
-  modelProviders { id name }
+  modelProviders(projectId:$projectId,includePersonal:true) { id name personal }
 }`;
 
 const chatModelQuery = `query($agentId:String!) {
   conversationModels(agentId:$agentId) { main { ${chatModelFields} } }
   conversationModelPresets(agentId:$agentId) { ${chatModelFields} }
+  modelProviders(includePersonal:true) { id name personal }
 }`;
 
 type ChatModelData = {
   conversationModels: { main: ModelChoice };
   conversationModelPresets: ModelChoice[] | null;
+  modelProviders: ModelProvider[];
 };
 
 const changeModel =
   "mutation($agentId:String!,$role:String!,$choice:ModelChoiceInput!){setConversationModel(agentId:$agentId,role:$role,choice:$choice)}";
 
 export function ShortChatModelPicker({ agentId }: { agentId: string }) {
+  const { t } = useI18n();
   const api = useAPI();
   const action = useAction();
+  const [personal, setPersonal] = useState(false);
   const { data, error } = useQuery<ChatModelData>(chatModelQuery, { agentId });
 
   if (!data?.conversationModels)
     return error ? <Failure message={error} /> : null;
 
   const value = data.conversationModels.main;
-  const presets =
-    data.conversationModelPresets ?? (value.modelId ? [value] : []);
+  const presets = [...(data.conversationModelPresets ?? [])];
+  if (
+    value.modelId &&
+    !presets.some(
+      (choice) =>
+        choice.providerId === value.providerId &&
+        choice.modelId === value.modelId &&
+        choice.reasoningLevel === value.reasoningLevel,
+    )
+  ) {
+    presets.unshift(value);
+  }
+  const privateProviders = (data.modelProviders ?? []).filter(
+    (provider) => provider.personal,
+  );
+  const change = (choice: ModelSelection) =>
+    action.run(() =>
+      api.mutate(changeModel, { agentId, role: "main", choice }),
+    );
 
   return (
-    <div className="min-w-0 max-w-[50%]">
+    <div className="flex min-w-0 max-w-[65%] items-center gap-1">
       <ChatModelSelect
         value={value}
         presets={presets}
         disabled={action.busy}
-        onChange={(choice) =>
-          action.run(() =>
-            api.mutate(changeModel, { agentId, role: "main", choice }),
-          )
-        }
+        onChange={change}
       />
+      {privateProviders.length > 0 && (
+        <Button size="sm" variant="ghost" onPress={() => setPersonal(true)}>
+          {t("Persönliches Modell")}
+        </Button>
+      )}
+      {personal && (
+        <ModelChooser
+          title={t("Persönliches Modell")}
+          providers={privateProviders}
+          value={value}
+          onChange={change}
+          onClose={() => setPersonal(false)}
+        />
+      )}
       <Failure message={action.error} />
     </div>
   );
@@ -62,10 +94,12 @@ export function ShortChatModelPicker({ agentId }: { agentId: string }) {
 
 export function ConversationModelDialog({
   agentId,
+  projectId = "",
   shortChat = false,
   onClose,
 }: {
   agentId: string;
+  projectId?: string;
   shortChat?: boolean;
   onClose: () => void;
 }) {
@@ -75,10 +109,11 @@ export function ConversationModelDialog({
   const { data, error, loading } = useQuery<{
     conversationModels: ModelSelections;
     conversationModelPresets?: ModelSelection[] | null;
-    modelProviders: Pick<Provider, "id" | "name">[];
-  }>(projectModelQuery, { agentId });
+    modelProviders: ModelProvider[];
+  }>(projectModelQuery, { agentId, projectId });
   const roles = ["main", "approver"] as const;
   const providers = data?.modelProviders ?? [];
+  const privateProviders = providers.filter((provider) => provider.personal);
 
   function picker(role: (typeof roles)[number]) {
     if (!data) return null;
@@ -86,26 +121,43 @@ export function ConversationModelDialog({
     const choice = data.conversationModels[role];
     const presets = data.conversationModelPresets;
     const selectModel = async (choice: ModelSelection) => {
-      await api.mutate(
-        "mutation($agentId:String!,$role:String!,$choice:ModelChoiceInput!){setConversationModel(agentId:$agentId,role:$role,choice:$choice)}",
-        { agentId, role, choice },
-      );
+      await api.mutate(changeModel, { agentId, role, choice });
     };
 
     if (presets) {
-      return presets.length ? (
-        <PresetSelect
-          label={t("Modell")}
-          placeholder={t("Modell auswählen")}
-          value={choice}
-          presets={presets}
-          providers={providers}
-          disabled={action.busy}
-          allowEmpty={false}
-          onChange={(choice) => action.run(() => selectModel(choice))}
-        />
-      ) : (
-        <p className="text-sm text-muted">{t("Keine Modelle freigegeben.")}</p>
+      return (
+        <>
+          {presets.length ? (
+            <PresetSelect
+              label={t("Modell")}
+              placeholder={t("Modell auswählen")}
+              value={choice}
+              presets={presets}
+              providers={providers}
+              disabled={action.busy}
+              allowEmpty={false}
+              onChange={(choice) => action.run(() => selectModel(choice))}
+            />
+          ) : (
+            <p className="text-sm text-muted">
+              {t("Keine Modelle freigegeben.")}
+            </p>
+          )}
+          {privateProviders.length > 0 && (
+            <details className="space-y-3">
+              <summary className="cursor-pointer text-sm">
+                {t("Persönliches Modell")}
+              </summary>
+              <ModelChoiceForm
+                providers={privateProviders}
+                value={choice}
+                role={role}
+                projectId={projectId}
+                onApply={selectModel}
+              />
+            </details>
+          )}
+        </>
       );
     }
 
@@ -114,6 +166,7 @@ export function ConversationModelDialog({
         providers={providers}
         role={role}
         value={choice}
+        projectId={projectId}
         onApply={selectModel}
       />
     );

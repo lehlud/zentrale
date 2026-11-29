@@ -10,10 +10,12 @@ export function MachineAccess({
   keys,
   keyId,
   onChoose,
+  personal = false,
 }: {
   keys: Config["sshKeys"];
   keyId: unknown;
   onChoose: (id: string) => void;
+  personal?: boolean;
 }) {
   const api = useAPI();
   const { t } = useI18n();
@@ -51,7 +53,11 @@ export function MachineAccess({
             action.run(async () => {
               const result = await api.mutate<{
                 generateSSHKey: { id: number };
-              }>("mutation{generateSSHKey{id}}");
+              }>(
+                personal
+                  ? "mutation{generateSSHKey(personal:true){id}}"
+                  : "mutation{generateSSHKey{id}}",
+              );
               onChoose(String(result.generateSSHKey.id));
             })
           }

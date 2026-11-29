@@ -12,6 +12,7 @@ func HostKeyChallenge(err error) domain.SSHHostKey {
 	var identity *HostKeyError
 	if errors.As(err, &identity) {
 		return domain.SSHHostKey{
+			OwnerID:             identity.OwnerID,
 			Host:                identity.Host,
 			Fingerprint:         identity.Fingerprint,
 			PublicKey:           identity.PublicKey,

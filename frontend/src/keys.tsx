@@ -10,7 +10,7 @@ import {
 import { useRef, useState } from "react";
 
 import { ActionsMenu } from "./actions-menu";
-import { useAPI } from "./api";
+import { PERSONAL_RESOURCES, useAPI } from "./api";
 import { ResourceList, useResourcePage } from "./resource-page";
 import { useBatch } from "./batches";
 import type { SSHKey } from "./generated";
@@ -28,9 +28,9 @@ function keyAlgorithm(key: SSHKey) {
       : algorithm;
 }
 
-export function Keys() {
+export function Keys({ personal = false }: { personal?: boolean }) {
   const { t } = useI18n();
-  const resource = useResourcePage();
+  const resource = useResourcePage(personal ? PERSONAL_RESOURCES : undefined);
   const { data, mutate, run } = resource;
   const privateKeys = useBatch(data?.sshKeys ?? []);
   const hostKeys = useBatch(data?.trustedKeys ?? []);
@@ -55,7 +55,13 @@ export function Keys() {
             <Button
               className="min-h-11"
               isPending={resource.busy}
-              onPress={() => mutate("mutation{generateSSHKey{id publicKey}}")}
+              onPress={() =>
+                mutate(
+                  personal
+                    ? "mutation{generateSSHKey(personal:true){id publicKey}}"
+                    : "mutation{generateSSHKey{id publicKey}}",
+                )
+              }
             >
               <Icon name="plus" />
               {t("SSH-Schlüssel erzeugen")}
@@ -63,7 +69,7 @@ export function Keys() {
           )
         }
       >
-        {t("Schlüssel")}
+        {t(personal ? "Persönliche SSH-Schlüssel" : "Schlüssel")}
       </Title>
       <Failure message={resource.error} onRetry={resource.retry} />
       <Tabs
@@ -114,7 +120,7 @@ export function Keys() {
                     .filter((usage) => usage?.projectId)
                     .map(
                       (usage) =>
-                        data?.projects.find(
+                        data?.projects?.find(
                           (project) => project.id === usage?.projectId,
                         )?.name ||
                         usage?.projectId ||
@@ -281,8 +287,12 @@ export function Keys() {
                       destructive: true,
                       onAction: () =>
                         mutate(
-                          "mutation($publicKey:String!,$trust:String!){trustHostKey(publicKey:$publicKey,trust:$trust)}",
-                          { publicKey: key.publicKey, trust: "distrust" },
+                          "mutation($publicKey:String!,$trust:String!,$personal:Boolean!){trustHostKey(publicKey:$publicKey,trust:$trust,personal:$personal)}",
+                          {
+                            publicKey: key.publicKey,
+                            trust: "distrust",
+                            personal,
+                          },
                         ),
                     },
                   ]}
@@ -306,12 +316,20 @@ export function Keys() {
           }
         />
       )}
-      {addingHost && <TrustHost onClose={() => setAddingHost(false)} />}
+      {addingHost && (
+        <TrustHost personal={personal} onClose={() => setAddingHost(false)} />
+      )}
     </>
   );
 }
 
-function TrustHost({ onClose }: { onClose: () => void }) {
+function TrustHost({
+  onClose,
+  personal,
+}: {
+  onClose: () => void;
+  personal: boolean;
+}) {
   const { t } = useI18n();
   const api = useAPI();
   const [publicKey, setPublicKey] = useState("");
@@ -334,8 +352,8 @@ function TrustHost({ onClose }: { onClose: () => void }) {
 
           void action.run(async () => {
             await api.mutate(
-              "mutation($publicKey:String!,$trust:String!){trustHostKey(publicKey:$publicKey,trust:$trust)}",
-              { publicKey: publicKey.trim(), trust: "trust" },
+              "mutation($publicKey:String!,$trust:String!,$personal:Boolean!){trustHostKey(publicKey:$publicKey,trust:$trust,personal:$personal)}",
+              { publicKey: publicKey.trim(), trust: "trust", personal },
             );
             onClose();
           });

@@ -626,3 +626,16 @@ export const CONFIG = `query {
   modelDefaults { main { providerId modelId reasoningLevel } approver { providerId modelId reasoningLevel } }
   providerKinds { id name authMethods }
 }`;
+
+export const PERSONAL_RESOURCES = `query {
+  sandboxStatuses(personal:true) { machineId mode level checkedAt error }
+  machines(limit:500,personal:true) {
+    id name host port user keyId jumps jumpHostOnly properties sandbox singleUser containers microVMCommand workspaceRoot gpuDevices storage { id path shared description } quotaCommand
+  }
+  providers(limit:500,personal:true) {
+    id name kind baseUrl authMode billingMode responsesTransport promptCacheMode oauthClientId oauthProjectId connected accountLabel catalogStatus catalogError modelCount modalModelId
+  }
+  sshKeys(personal:true) { id name publicKey fingerprint purpose purposeId canDelete canRevoke usages { kind id name projectId } }
+  trustedKeys(personal:true) { publicKey fingerprint }
+  providerKinds { id name authMethods }
+}`;

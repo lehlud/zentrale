@@ -163,13 +163,14 @@ func (connector *Connector) verifyHostIdentity(identity verifiedHostIdentity) er
 		return nil
 	}
 
-	trusted, err := connector.Store.IsTrustedSSHKey(identity.key.Marshal())
+	trusted, err := connector.Store.IsTrustedSSHKeyFor(machine.OwnerID, identity.key.Marshal())
 	if err != nil {
 		return err
 	}
 
 	if !trusted {
 		return &HostKeyError{
+			OwnerID:     machine.OwnerID,
 			Host:        identity.address,
 			Fingerprint: ssh.FingerprintSHA256(identity.key),
 			PublicKey:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(identity.key))),

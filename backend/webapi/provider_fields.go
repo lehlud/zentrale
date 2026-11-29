@@ -17,16 +17,30 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 	queries["modelPolicy"] = &graphql.Field{
 		Type: builder.output(reflect.TypeFor[agent.ModelPolicy]()),
 		Args: gitStringArgs("providerId"),
-		Resolve: adminOnly(func(params graphql.ResolveParams) (any, error) {
+		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
 			policy, err := server.Engine.ModelPolicy(params.Args["providerId"].(string))
 			return mapOf(policy), err
 		}),
 	}
 	queries["modelProviders"] = &graphql.Field{
 		Type: graphql.NewList(builder.output(reflect.TypeFor[ModelProvider]())),
-		Resolve: authenticated(func(_ graphql.ResolveParams) (any, error) {
-			providers, err := server.Store.ListFields("provider", nil, 500, 0, []string{
-				"id", "name", "connected", "modelCount", "authMode", "catalogStatus",
+		Args: graphql.FieldConfigArgument{
+			"projectId":       {Type: graphql.String, DefaultValue: ""},
+			"includePersonal": {Type: graphql.Boolean, DefaultValue: false},
+		},
+		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
+			user := state(params.Context).user
+			projectID, _ := params.Args["projectId"].(string)
+			owner := ""
+			if params.Args["includePersonal"] == true || projectID != "" {
+				var err error
+				owner, err = server.modelCatalogOwner(user, projectID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			providers, err := server.Store.ScopedResourceFields("provider", owner, true, 500, 0, []string{
+				"id", "name", "connected", "modelCount", "authMode", "catalogStatus", "ownerId",
 			})
 			if err != nil {
 				return nil, err
@@ -39,7 +53,17 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 				ready := provider["connected"] == true ||
 					(provider["authMode"] != "oauth" && provider["catalogStatus"] == "ready")
 				if ready && count > 0 {
-					result = append(result, ModelProvider{ID: id, Name: name})
+					personal, _ := provider["ownerId"].(string)
+					if personal != "" && personal != user.ID {
+						found, err := server.Store.ProjectHasModel(projectID, id, "")
+						if err != nil {
+							return nil, err
+						}
+						if !found {
+							continue
+						}
+					}
+					result = append(result, ModelProvider{ID: id, Name: name, Personal: personal != ""})
 				}
 			}
 			return mapList(result), nil
@@ -51,6 +75,9 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
 			value, err := server.Engine.ProviderLogin(params.Args["id"].(string))
 			if err != nil || value == nil {
+				return nil, err
+			}
+			if err := server.manageScopedResource(state(params.Context).user, "provider", value.ProviderID); err != nil {
 				return nil, err
 			}
 			return mapOf(*value), nil
@@ -86,19 +113,21 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 		Args: graphql.FieldConfigArgument{
 			"providerId": {Type: graphql.NewNonNull(graphql.String)},
 			"modelId":    {Type: graphql.NewNonNull(graphql.String)},
+			"projectId":  {Type: graphql.String, DefaultValue: ""},
 		},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
+			provider, err := server.modelCatalogProvider(params)
+			if err != nil {
+				return nil, err
+			}
 			var model map[string]any
-			err := server.Store.Load("model", params.Args["providerId"].(string)+":"+params.Args["modelId"].(string), &model)
+			err = server.Store.Load("model", provider.ID+":"+params.Args["modelId"].(string), &model)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, nil
 			}
 			if err == nil {
-				var provider domain.Provider
-				if err = server.Store.Load("provider", params.Args["providerId"].(string), &provider); err == nil {
-					if levels, ok := model["reasoningLevels"].([]any); !ok || len(levels) == 0 {
-						model["reasoningLevels"] = domain.ReasoningLevels(provider.Kind, params.Args["modelId"].(string))
-					}
+				if levels, ok := model["reasoningLevels"].([]any); !ok || len(levels) == 0 {
+					model["reasoningLevels"] = domain.ReasoningLevels(provider.Kind, params.Args["modelId"].(string))
 				}
 			}
 
@@ -133,20 +162,25 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 		Type: graphql.NewList(graphql.NewNonNull(builder.output(reflect.TypeFor[domain.LanguageModel]()))),
 		Args: graphql.FieldConfigArgument{
 			"providerId": {Type: graphql.NewNonNull(graphql.String)},
+			"projectId":  {Type: graphql.String, DefaultValue: ""},
 			"search":     {Type: graphql.String, DefaultValue: ""},
 			"limit":      {Type: graphql.Int, DefaultValue: 100},
 			"offset":     {Type: graphql.Int, DefaultValue: 0},
 		},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			models, err := server.Store.SearchModels(
-				params.Args["providerId"].(string), params.Args["search"].(string),
-				params.Args["limit"].(int), params.Args["offset"].(int),
-			)
+			provider, err := server.modelCatalogProvider(params)
 			if err != nil {
 				return nil, err
 			}
-			var provider domain.Provider
-			if err := server.Store.Load("provider", params.Args["providerId"].(string), &provider); err != nil {
+			projectID := ""
+			if provider.OwnerID != "" && provider.OwnerID != state(params.Context).user.ID {
+				projectID, _ = params.Args["projectId"].(string)
+			}
+			models, err := server.Store.SearchProjectModels(
+				provider.ID, projectID, params.Args["search"].(string),
+				params.Args["limit"].(int), params.Args["offset"].(int),
+			)
+			if err != nil {
 				return nil, err
 			}
 			for _, model := range models {
@@ -215,8 +249,9 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 }
 
 type ModelProvider struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Personal bool   `json:"personal"`
 }
 
 func (builder *schemaBuilder) providerMutations() graphql.Fields {
@@ -228,7 +263,7 @@ func (builder *schemaBuilder) providerMutations() graphql.Fields {
 			"providerId": {Type: graphql.NewNonNull(graphql.String)},
 			"input":      {Type: graphql.NewNonNull(builder.input(reflect.TypeFor[agent.ModelPolicy]()))},
 		},
-		Resolve: adminOnly(func(params graphql.ResolveParams) (any, error) {
+		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
 			policy, err := convert[agent.ModelPolicy](params.Args["input"])
 			if err != nil {
 				return nil, err
@@ -260,13 +295,17 @@ func (builder *schemaBuilder) providerMutations() graphql.Fields {
 	}
 	mutations["setupModalHumanizer"] = &graphql.Field{
 		Type: builder.output(reflect.TypeFor[domain.Provider]()),
-		Args: graphql.FieldConfigArgument{
+		Args: scopedArgument(graphql.FieldConfigArgument{
 			"tokenId":     {Type: graphql.String, DefaultValue: ""},
 			"tokenSecret": {Type: graphql.String, DefaultValue: ""},
 			"modelId":     {Type: graphql.String, DefaultValue: ""},
-		},
+		}),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			provider, err := server.Engine.SetupModalHumanizer(params.Args["tokenId"].(string), params.Args["tokenSecret"].(string), params.Args["modelId"].(string))
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
+			provider, err := server.Engine.SetupModalHumanizerFor(owner, params.Args["tokenId"].(string), params.Args["tokenSecret"].(string), params.Args["modelId"].(string))
 			return mapOf(provider), err
 		}),
 	}
@@ -291,7 +330,7 @@ func (builder *schemaBuilder) providerMutations() graphql.Fields {
 			if record.ChatOwnerID != "" {
 				scope = agent.ChatModels
 			}
-			if err := server.requireSelectableModel(scope, state(params.Context).user, choice); err != nil {
+			if err := server.requireSelectableModel(scope, state(params.Context).user, record.ProjectID, choice); err != nil {
 				return false, err
 			}
 			err = server.Engine.SetConversationModel(id, params.Args["role"].(string), choice)
@@ -407,7 +446,7 @@ func (builder *schemaBuilder) providerMutations() graphql.Fields {
 			if err != nil {
 				return nil, err
 			}
-			if err := server.requireSelectableModel(agent.ProjectModels, state(params.Context).user, mainChoice, approverChoice); err != nil {
+			if err := server.requireSelectableModel(agent.ProjectModels, state(params.Context).user, params.Args["projectId"].(string), mainChoice, approverChoice); err != nil {
 				return nil, err
 			}
 

@@ -23,6 +23,7 @@ export function Workspace({
   bootstrap,
   focusAgentId,
   onFocusAgent,
+  readOnly = false,
 }: {
   project: Project;
   agents: Agent[];
@@ -30,6 +31,7 @@ export function Workspace({
   bootstrap: ConversationBootstrap;
   focusAgentId: string;
   onFocusAgent: (id: string) => void;
+  readOnly?: boolean;
 }) {
   const { t } = useI18n();
 
@@ -51,10 +53,15 @@ export function Workspace({
     bootstrap.modelDefaults?.approver.modelId,
   );
 
-  if (project.archived) {
+  if (project.archived || readOnly) {
     return (
       <>
         <SidebarToggle iconOnly />
+        {readOnly && !project.archived && (
+          <p className="text-sm text-muted">
+            {t("Projekt · Schreibgeschützt")}
+          </p>
+        )}
         <nav
           className="flex flex-wrap gap-2 pb-4"
           aria-label={t("Unterhaltungen")}
@@ -116,15 +123,7 @@ export function Workspace({
                 )
               }
             >
-              {defaultsReady
-                ? t("Noch keine Agenten")
-                : admin
-                  ? t(
-                      "Wähle zuerst die Standardmodelle für Aufgaben und Freigaben.",
-                    )
-                  : t(
-                      "Ein Admin muss zuerst Standardmodelle für Projekte festlegen.",
-                    )}
+              {t("Noch keine Agenten")}
             </Empty>
           </div>
         </div>

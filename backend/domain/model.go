@@ -21,6 +21,7 @@ type StorageMount struct {
 }
 
 type Machine struct {
+	OwnerID       string `json:"ownerId,omitempty" yaml:"-"`
 	WorkspaceRoot string `json:"workspaceRoot" yaml:"workspace_root,omitempty"`
 
 	ID   string `json:"id" yaml:"id"`
@@ -94,11 +95,12 @@ type Project struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 
-	OwnerID        string   `json:"ownerId,omitempty"`
-	MemberIDs      []string `json:"memberIds,omitempty"`
-	Emoji          string   `json:"emoji,omitempty"`
-	Archived       bool     `json:"archived,omitempty"`
-	ArchivePending bool     `json:"archivePending,omitempty"`
+	OwnerID           string   `json:"ownerId,omitempty"`
+	MemberIDs         []string `json:"memberIds,omitempty"`
+	ReadOnlyMemberIDs []string `json:"readOnlyMemberIds,omitempty"`
+	Emoji             string   `json:"emoji,omitempty"`
+	Archived          bool     `json:"archived,omitempty"`
+	ArchivePending    bool     `json:"archivePending,omitempty"`
 
 	Directory  string   `json:"directory"`
 	MachineIDs []string `json:"machineIds"`
@@ -126,12 +128,26 @@ func (project Project) HasMember(userID string) bool {
 	return userID != "" && (userID == project.Owner() || slices.Contains(project.MemberIDs, userID))
 }
 
+func (project Project) CanWrite(userID string) bool {
+	return project.HasMember(userID) && !project.Archived &&
+		(userID == project.Owner() || !slices.Contains(project.ReadOnlyMemberIDs, userID))
+}
+
 func (project Project) RequiresTenantIsolation() bool {
-	return project.Owner() != InitialUserID || len(project.MemberIDs) > 0
+	if project.Owner() != InitialUserID {
+		return true
+	}
+	for _, id := range project.MemberIDs {
+		if !slices.Contains(project.ReadOnlyMemberIDs, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // Provider stores a connection/account. Model selection belongs to ModelChoice.
 type Provider struct {
+	OwnerID      string `json:"ownerId,omitempty"`
 	Connected    bool   `json:"connected"`
 	AccountLabel string `json:"accountLabel"`
 

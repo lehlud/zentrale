@@ -38,6 +38,7 @@ for (const english of [false, true]) {
         fingerprint: "",
         repositorySourceId: "",
         previousFingerprint: "",
+        ownerId: "",
       },
       sandbox: {
         machineId: id,
@@ -70,6 +71,7 @@ for (const english of [false, true]) {
           fingerprint: "SHA256:PoolHost",
           repositorySourceId: "",
           previousFingerprint: "",
+          ownerId: "",
         },
       }),
       member(38, {

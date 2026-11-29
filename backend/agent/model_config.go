@@ -53,6 +53,9 @@ func (engine *Engine) SaveModelDefaults(defaults domain.ModelDefaults) error {
 	defer engine.configMu.Unlock()
 
 	for _, choice := range []domain.ModelChoice{defaults.Main, defaults.Approver} {
+		if err := engine.requireProviderScope(choice.ProviderID, ""); err != nil {
+			return err
+		}
 		if _, err := engine.validateModelChoice(choice); err != nil {
 			return err
 		}

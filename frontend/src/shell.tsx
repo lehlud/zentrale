@@ -257,6 +257,21 @@ function NavigationMenus({
             >
               <Label>{t("Darstellung und Sprache")}</Label>
             </Dropdown.Item>
+            {[
+              ["providers", "Persönliche Provider"],
+              ["machines", "Persönliche Fernmaschinen"],
+              ["keys", "Persönliche SSH-Schlüssel"],
+            ].map(([id, label]) => (
+              <Dropdown.Item
+                id={`personal-${id}`}
+                key={id}
+                href={`#/${id}?scope=personal`}
+                onAction={onNavigate}
+                className="min-h-11"
+              >
+                <Label>{t(label)}</Label>
+              </Dropdown.Item>
+            ))}
             <Dropdown.Item
               id="logout"
               onAction={() =>

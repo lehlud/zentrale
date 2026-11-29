@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/netguard"
 )
 
 const maximumCatalogBytes = 16 * 1024 * 1024
@@ -26,6 +27,8 @@ type Client struct {
 func New() *Client {
 	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
+
+var personalCatalogHTTP = netguard.HTTPClient(false)
 
 func (client *Client) List(ctx context.Context, provider domain.Provider) ([]domain.LanguageModel, error) {
 	models := make(map[string]domain.LanguageModel)
@@ -134,7 +137,11 @@ func (client *Client) get(
 		}
 	}
 
-	response, err := client.HTTP.Do(request)
+	httpClient := client.HTTP
+	if provider.OwnerID != "" {
+		httpClient = personalCatalogHTTP
+	}
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return nil, err
 	}

@@ -98,7 +98,7 @@ func (builder *schemaBuilder) shortChatFields(queries, mutations graphql.Fields)
 			}
 
 			user := state(params.Context).user
-			if err := server.requireSelectableModel(agent.ChatModels, user, choice); err != nil {
+			if err := server.requireSelectableModel(agent.ChatModels, user, "", choice); err != nil {
 				return nil, err
 			}
 
@@ -182,7 +182,9 @@ func (server *Server) deleteAccess(user domain.User, kind, id string) error {
 			return errProjectUnavailable
 		}
 		return server.projectAccess(user, source.ProjectID, true, true)
-	case "machine", "pool", "provider":
+	case "machine", "provider":
+		return server.manageScopedResource(user, kind, id)
+	case "pool":
 		if !user.IsAdmin() {
 			return errAdministratorRequired
 		}

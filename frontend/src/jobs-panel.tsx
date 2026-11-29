@@ -9,7 +9,7 @@ import { Icon } from "./icons";
 import { useI18n } from "./preferences";
 import { Empty, Failure, Loading, useAction } from "./ui";
 
-function JobRow({ job }: { job: Job }) {
+function JobRow({ job, readOnly }: { job: Job; readOnly: boolean }) {
   const { t } = useI18n();
   const api = useAPI();
   const action = useAction();
@@ -89,7 +89,7 @@ function JobRow({ job }: { job: Job }) {
             </Accordion.Panel>
           </Accordion.Item>
         </Accordion>
-        {running && (
+        {running && !readOnly && (
           <Button
             isIconOnly
             size="sm"
@@ -116,14 +116,20 @@ function JobRow({ job }: { job: Job }) {
   );
 }
 
-export function JobsPanel({ jobs }: { jobs: Job[] }) {
+export function JobsPanel({
+  jobs,
+  readOnly = false,
+}: {
+  jobs: Job[];
+  readOnly?: boolean;
+}) {
   const { t } = useI18n();
   return !jobs.length ? (
     <Empty>{t("Keine Jobs")}</Empty>
   ) : (
     <ul className="min-w-0" aria-label={t("Jobs")}>
       {jobs.map((job) => (
-        <JobRow key={job.id} job={job} />
+        <JobRow key={job.id} job={job} readOnly={readOnly} />
       ))}
     </ul>
   );

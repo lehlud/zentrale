@@ -1,7 +1,7 @@
 import { Button, Tabs } from "@heroui/react";
 import { useState } from "react";
 
-import { useAPI, useQuery } from "./api";
+import { PERSONAL_RESOURCES, useAPI, useQuery } from "./api";
 import { MachineCard } from "./machine-card";
 import { MachineAccess } from "./machine-access";
 import { PoolCard } from "./pool-card";
@@ -11,6 +11,7 @@ import { useI18n } from "./preferences";
 import type { Field } from "./ui";
 import { Editor, Failure, Inspect, Loading, Title } from "./ui";
 import { Icon } from "./icons";
+import { useSessionUser } from "./session";
 
 const sandbox = [
   { key: "auto", label: "Automatisch" },
@@ -19,10 +20,11 @@ const sandbox = [
   { key: "none", label: "Nur Auto-Approval" },
 ];
 
-export function Machines() {
+export function Machines({ personal = false }: { personal?: boolean }) {
   const { t } = useI18n();
+  const user = useSessionUser();
 
-  const resource = useResourcePage();
+  const resource = useResourcePage(personal ? PERSONAL_RESOURCES : undefined);
   const { api, data, remove } = resource;
   const machines = useBatch(data?.machines ?? []);
   const pools = useBatch(data?.pools ?? []);
@@ -138,7 +140,7 @@ export function Machines() {
           </Button>
         }
       >
-        {t("Maschinen")}
+        {t(personal ? "Persönliche Fernmaschinen" : "Maschinen")}
       </Title>
       <Failure message={resource.error} onRetry={resource.retry} />
       <Tabs variant="secondary" align="start" className="gap-5">
@@ -151,13 +153,15 @@ export function Machines() {
               {t("Fernmaschinen")}
               <Tabs.Indicator />
             </Tabs.Tab>
-            <Tabs.Tab
-              className="min-h-11 w-auto shrink-0 whitespace-nowrap"
-              id={"pools"}
-            >
-              {"Pools"}
-              <Tabs.Indicator />
-            </Tabs.Tab>
+            {!personal && (
+              <Tabs.Tab
+                className="min-h-11 w-auto shrink-0 whitespace-nowrap"
+                id={"pools"}
+              >
+                {"Pools"}
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            )}
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel className="p-0" id={"single"}>
@@ -191,34 +195,36 @@ export function Machines() {
             )}
           </ResourceList>
         </Tabs.Panel>
-        <Tabs.Panel className="p-0" id={"pools"}>
-          <div className="space-y-3">
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              onPress={() => setPoolEditor({})}
-            >
-              {t("YAML importieren / aktualisieren")}
-            </Button>
-            <ResourceList
-              resource={resource}
-              batch={pools}
-              empty={t("Keine Pools")}
-              className="space-y-3"
-            >
-              {(pool) => (
-                <PoolCard
-                  key={JSON.stringify(pool)}
-                  pool={pool}
-                  keys={data?.sshKeys ?? []}
-                  busy={resource.isBusy("pool", pool.id)}
-                  onEdit={() => setPoolEditor({ id: pool.id })}
-                  onRemove={() => void remove("pool", pool.id)}
-                />
-              )}
-            </ResourceList>
-          </div>
-        </Tabs.Panel>
+        {!personal && (
+          <Tabs.Panel className="p-0" id={"pools"}>
+            <div className="space-y-3">
+              <Button
+                className="min-h-11"
+                variant="secondary"
+                onPress={() => setPoolEditor({})}
+              >
+                {t("YAML importieren / aktualisieren")}
+              </Button>
+              <ResourceList
+                resource={resource}
+                batch={pools}
+                empty={t("Keine Pools")}
+                className="space-y-3"
+              >
+                {(pool) => (
+                  <PoolCard
+                    key={JSON.stringify(pool)}
+                    pool={pool}
+                    keys={data?.sshKeys ?? []}
+                    busy={resource.isBusy("pool", pool.id)}
+                    onEdit={() => setPoolEditor({ id: pool.id })}
+                    onRemove={() => void remove("pool", pool.id)}
+                  />
+                )}
+              </ResourceList>
+            </div>
+          </Tabs.Panel>
+        )}
       </Tabs>
       {editing && (
         <Editor
@@ -281,6 +287,7 @@ export function Machines() {
           renderExtra={(value, patch, stepId) =>
             stepId === "access" && (
               <MachineAccess
+                personal={personal}
                 keys={data?.sshKeys ?? []}
                 keyId={value.keyId}
                 onChoose={(keyId) => patch({ keyId })}
@@ -296,6 +303,7 @@ export function Machines() {
               {
                 input: {
                   ...input,
+                  ...(personal ? { ownerId: user?.id } : {}),
                   keyId: Number(input.keyId),
                   gpuDevices: String(gpuDevicesText ?? "")
                     .split(",")

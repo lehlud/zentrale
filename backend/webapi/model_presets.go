@@ -78,13 +78,35 @@ func (server *Server) selectableModelPresets(scope string, user domain.User) ([]
 	return presets, nil
 }
 
-func (server *Server) requireSelectableModel(scope string, user domain.User, choices ...domain.ModelChoice) error {
+func (server *Server) requireSelectableModel(scope string, user domain.User, projectID string, choices ...domain.ModelChoice) error {
 	presets, err := server.selectableModelPresets(scope, user)
-	if err != nil || presets == nil {
+	if err != nil {
+		return err
+	}
+	owner, err := server.modelCatalogOwner(user, projectID)
+	if err != nil {
 		return err
 	}
 	for _, choice := range choices {
-		if choice != (domain.ModelChoice{}) && !slices.Contains(presets, choice) {
+		if choice == (domain.ModelChoice{}) {
+			continue
+		}
+		var provider domain.Provider
+		if err := server.Store.LoadFields("provider", choice.ProviderID, &provider, []string{"ownerId"}); err != nil {
+			return errResourceUnavailable
+		}
+		if provider.OwnerID != "" {
+			if provider.OwnerID != owner {
+				return errResourceUnavailable
+			}
+			if provider.OwnerID != user.ID {
+				if err := server.requireProjectModel(projectID, choice.ProviderID, choice.ModelID); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if presets != nil && !slices.Contains(presets, choice) {
 			return errors.New("select a released model and thinking level")
 		}
 	}

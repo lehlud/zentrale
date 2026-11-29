@@ -137,12 +137,20 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 
 	queries["sandboxStatuses"] = &graphql.Field{
 		Type: graphql.NewList(builder.output(reflect.TypeFor[domain.SandboxStatus]())),
-		Resolve: adminOnly(func(params graphql.ResolveParams) (any, error) {
+		Args: scopedArgument(graphql.FieldConfigArgument{}),
+		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
 			statuses, err := server.Engine.SandboxStatuses()
 			rows := make([]map[string]any, 0, len(statuses))
 
 			for _, status := range statuses {
-				rows = append(rows, mapOf(status))
+				machine, lookupError := server.Engine.Remote.Connector.Machine(status.MachineID)
+				if lookupError == nil && machine.OwnerID == owner {
+					rows = append(rows, mapOf(status))
+				}
 			}
 
 			return rows, err
@@ -228,6 +236,10 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 		if parentName != "" {
 			args[parentName] = &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)}
 		}
+		scoped := kind == "machine" || kind == "provider"
+		if scoped {
+			scopedArgument(args)
+		}
 
 		queries[field] = &graphql.Field{
 			Type: graphql.NewList(builder.output(resourceTypes[kind])),
@@ -250,13 +262,21 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 				if kind == "agent" && slices.Contains(fields, "status") && !slices.Contains(fields, "id") {
 					fields = append(fields, "id")
 				}
-				rows, err := server.Store.ListFields(
-					kind,
-					parent,
-					params.Args["limit"].(int),
-					params.Args["offset"].(int),
-					fields,
-				)
+				limit, offset := params.Args["limit"].(int), params.Args["offset"].(int)
+				var rows []map[string]any
+				var err error
+				if scoped {
+					owner, err := requestedResourceScope(params)
+					if err != nil {
+						return nil, err
+					}
+					rows, err = server.Store.ScopedResourceFields(kind, owner, false, limit, offset, fields)
+					if err != nil {
+						return nil, err
+					}
+				} else {
+					rows, err = server.Store.ListFields(kind, parent, limit, offset, fields)
+				}
 				if kind == "agent" {
 					server.applyLiveAgentStatus(rows...)
 				}
@@ -314,8 +334,13 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 	sshType := builder.sshKeyType()
 	queries["sshKeys"] = &graphql.Field{
 		Type: graphql.NewList(sshType),
+		Args: scopedArgument(graphql.FieldConfigArgument{}),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			keys, err := server.Store.ListPrivSSHKeys()
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
+			keys, err := server.Store.ListSSHKeysFor(owner)
 			if err != nil {
 				return nil, err
 			}
@@ -363,8 +388,13 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 
 	queries["trustedKeys"] = &graphql.Field{
 		Type: graphql.NewList(sshType),
+		Args: scopedArgument(graphql.FieldConfigArgument{}),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			keys, err := server.Store.TrustedKeys()
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
+			keys, err := server.Store.TrustedKeysFor(owner)
 			if err != nil {
 				return nil, err
 			}

@@ -5,6 +5,7 @@ import "time"
 // SSHHostKey is the identity observed during the actual SSH handshake. Empty
 // fields mean that the connection did not require a trust decision.
 type SSHHostKey struct {
+	OwnerID             string `json:"ownerId"`
 	Host                string `json:"host"`
 	Fingerprint         string `json:"fingerprint"`
 	PublicKey           string `json:"publicKey"`

@@ -22,7 +22,7 @@ export default function App() {
 
   const api = useAPI();
   const { data, error, loading } = useQuery<SessionData>(SESSION_QUERY);
-  const { page, projectId } = useRoute();
+  const { page, projectId, params } = useRoute();
   const authenticated = Boolean(data?.status.authenticated);
   const oidc = Boolean(data?.status.oidc);
   const userId = data?.status.user?.id ?? "";
@@ -58,9 +58,14 @@ export default function App() {
   }
 
   const admin = data?.status.user?.role === "admin";
+  const personal = !admin || params.get("scope") === "personal";
 
   if (page === "editor") {
-    return <EditorLauncher projectId={projectId} />;
+    return (
+      <SessionUserContext.Provider value={data?.status.user}>
+        <EditorLauncher projectId={projectId} />
+      </SessionUserContext.Provider>
+    );
   }
 
   if (isBrowserLoginCallback) {
@@ -81,9 +86,15 @@ export default function App() {
             ) : (
               <Failure message={t("Nur für Administratoren verfügbar.")} />
             ))}
-          {admin && page === "machines" && <Machines />}
-          {admin && page === "keys" && <Keys />}
-          {admin && page === "providers" && <Providers />}
+          {page === "machines" && (
+            <Machines key={String(personal)} personal={personal} />
+          )}
+          {page === "keys" && (
+            <Keys key={String(personal)} personal={personal} />
+          )}
+          {page === "providers" && (
+            <Providers key={String(personal)} personal={personal} />
+          )}
           {page === "settings" && <Settings admin={admin} />}
           {page === "admin-settings" &&
             (admin ? (

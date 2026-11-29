@@ -13,19 +13,23 @@ export function ProjectAccess({ project, onClose }: ProjectDialog) {
   const api = useAPI();
   const action = useAction();
   const [username, setUsername] = useState("");
+  const [readOnly, setReadOnly] = useState(false);
   const { data, error } = useQuery<{
-    projectMembers: { username: string; name: string }[];
-  }>("query($id:String!){projectMembers(projectId:$id){username name}}", {
-    id: project.id,
-  });
+    projectMembers: { username: string; name: string; readOnly: boolean }[];
+  }>(
+    "query($id:String!){projectMembers(projectId:$id){username name readOnly}}",
+    {
+      id: project.id,
+    },
+  );
 
-  const change = (name: string, add: boolean) =>
+  const change = (name: string, add: boolean, viewOnly = false) =>
     action.run(async () => {
       await api.mutate(
-        "mutation($id:String!,$username:String!,$add:Boolean!){setProjectMember(projectId:$id,username:$username,add:$add)}",
-        { id: project.id, username: name.trim(), add },
+        "mutation($id:String!,$username:String!,$add:Boolean!,$readOnly:Boolean!){setProjectMember(projectId:$id,username:$username,add:$add,readOnly:$readOnly)}",
+        { id: project.id, username: name.trim(), add, readOnly: viewOnly },
       );
-      if (add) setUsername("");
+      if (add && name === username) setUsername("");
     });
 
   return (
@@ -37,14 +41,14 @@ export function ProjectAccess({ project, onClose }: ProjectDialog) {
         <Failure message={error || action.error} />
         <p className="text-sm text-muted">
           {t(
-            "Mitglieder können in diesem Projekt arbeiten. Git-Verbindungen bleiben beim Projektersteller.",
+            "Mit Schreibzugriff können Mitglieder im Projekt arbeiten. Mit Lesezugriff können sie Unterhaltungen und Fortschritt live mitverfolgen.",
           )}
         </p>
         <form
-          className="flex items-end gap-2"
+          className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            void change(username, true);
+            void change(username, true, readOnly);
           }}
         >
           <TextField
@@ -55,6 +59,17 @@ export function ProjectAccess({ project, onClose }: ProjectDialog) {
             <Label>{t("Benutzername")}</Label>
             <Input autoComplete="off" />
           </TextField>
+          <label className="grid gap-1 text-sm">
+            {t("Zugriff")}
+            <select
+              className="min-h-11 rounded-md border border-border bg-surface px-2"
+              value={readOnly ? "read" : "write"}
+              onChange={(event) => setReadOnly(event.target.value === "read")}
+            >
+              <option value="write">{t("Schreiben")}</option>
+              <option value="read">{t("Nur lesen")}</option>
+            </select>
+          </label>
           <Button
             type="submit"
             isDisabled={!username.trim()}
@@ -73,6 +88,22 @@ export function ProjectAccess({ project, onClose }: ProjectDialog) {
                 {member.name || member.username}{" "}
                 <small className="text-muted">@{member.username}</small>
               </span>
+              <select
+                className="min-h-9 rounded-md border border-border bg-surface px-2 text-sm"
+                aria-label={t("Zugriff für {name}", { name: member.username })}
+                value={member.readOnly ? "read" : "write"}
+                disabled={action.busy}
+                onChange={(event) =>
+                  void change(
+                    member.username,
+                    true,
+                    event.target.value === "read",
+                  )
+                }
+              >
+                <option value="write">{t("Schreiben")}</option>
+                <option value="read">{t("Nur lesen")}</option>
+              </select>
               <Button
                 size="sm"
                 variant="ghost"

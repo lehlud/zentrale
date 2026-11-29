@@ -210,8 +210,9 @@ func (client *HTTPClient) socketAttempt(ctx context.Context, request Request, bo
 		handshake = bindResponsesRoute(handshake, request.Config, body)
 		applyResponsesRoute(handshake)
 		handshake.URL.Scheme = strings.Replace(handshake.URL.Scheme, "http", "ws", 1)
-		dialer := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 30 * time.Second, Jar: client.HTTP.Jar}
-		if transport, ok := client.HTTP.Transport.(*http.Transport); ok {
+		httpClient := client.httpForProvider(request.Config)
+		dialer := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 30 * time.Second, Jar: httpClient.Jar}
+		if transport, ok := httpClient.Transport.(*http.Transport); ok {
 			dialer.Proxy, dialer.NetDialContext, dialer.TLSClientConfig = transport.Proxy, transport.DialContext, transport.TLSClientConfig
 			dialer.NetDialTLSContext = transport.DialTLSContext
 		}

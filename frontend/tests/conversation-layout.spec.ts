@@ -163,3 +163,59 @@ test("a policy rejection keeps the project composer available without offering a
     page.getByRole("textbox", { name: "Aufgabe oder neue Instruktion" }),
   ).toBeEditable();
 });
+
+test("a read-only project shows the current thread and its running jobs without write controls", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  const viewer = { ...adminStatus.user, id: "reader", role: "user" };
+  const shared = {
+    ...project,
+    ownerId: "initial-admin",
+    readOnlyMemberIds: [viewer.id],
+  };
+  const running = { ...agent, status: "running" };
+  await page.routeWebSocket("**/events?*", () => {});
+  await page.route("**/graphql", async (route) => {
+    const { query } = route.request().postDataJSON();
+    const data = /\bstatus\s*\{/.test(query)
+      ? { status: { ...adminStatus, user: viewer } }
+      : isTranscriptQuery(query)
+        ? bootstrapData(
+            query,
+            {
+              ...transcript,
+              agent: running,
+              jobs: [
+                {
+                  id: "running-job",
+                  agentId: agent.id,
+                  command: "Read-only job",
+                  status: "running",
+                },
+              ],
+            },
+            { project: shared, agents: [running] },
+          )
+        : { ...config, project: shared, agents: [running], projects: [shared] };
+    await route.fulfill({ json: { data } });
+  });
+  await page.goto(`/#/projects/${project.id}?agent=${agent.id}`);
+
+  await expect(page.getByText("Projekt · Schreibgeschützt")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: agent.name, exact: true }).last(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Ausgabe öffnen: Read-only job" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Job beenden: Read-only job" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Aufgabe oder neue Instruktion" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Stoppen", exact: true }),
+  ).toHaveCount(0);
+});

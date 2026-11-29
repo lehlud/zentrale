@@ -27,7 +27,7 @@ export function RepositoryConnection({
     setError("");
     void api
       .query<{ prepareAgent: MachineConnectionCheck }>(
-        "mutation($agentId:String!){prepareAgent(agentId:$agentId){connected error hostKey{host fingerprint publicKey repositorySourceId previousFingerprint}}}",
+        "mutation($agentId:String!){prepareAgent(agentId:$agentId){connected error hostKey{host fingerprint publicKey ownerId repositorySourceId previousFingerprint}}}",
         { agentId },
         controller.signal,
       )

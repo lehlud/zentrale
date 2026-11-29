@@ -7,7 +7,13 @@ import { useI18n } from "./preferences";
 import { QuestionModeHint } from "./question-mode-hint";
 import { Failure, useAction } from "./ui";
 
-export function AgentQuestion({ question }: { question: Question }) {
+export function AgentQuestion({
+  question,
+  readOnly = false,
+}: {
+  question: Question;
+  readOnly?: boolean;
+}) {
   const { t } = useI18n();
 
   const api = useAPI();
@@ -31,45 +37,53 @@ export function AgentQuestion({ question }: { question: Question }) {
         {question.title}
       </h3>
       <QuestionModeHint mode={question.mode} />
-      <div className="flex flex-wrap gap-2">
-        {question.options.map((option) => (
-          <Button
-            className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left"
-            key={option}
-            size="sm"
-            variant="secondary"
-            isDisabled={action.busy}
-            onPress={() => respond(option)}
+      {!readOnly && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {question.options.map((option) => (
+              <Button
+                className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left"
+                key={option}
+                size="sm"
+                variant="secondary"
+                isDisabled={action.busy}
+                onPress={() => respond(option)}
+              >
+                {option}
+              </Button>
+            ))}
+          </div>
+          <TextField
+            className="min-w-0 gap-2"
+            value={answer}
+            onChange={setAnswer}
           >
-            {option}
-          </Button>
-        ))}
-      </div>
-      <TextField className="min-w-0 gap-2" value={answer} onChange={setAnswer}>
-        <Label>{t("Eigene Antwort")}</Label>
-        <TextArea className="min-h-11" rows={1} />
-        <FieldError></FieldError>
-      </TextField>
-      <Failure message={action.error} />
-      <div className="flex gap-2">
-        <Button
-          className="min-h-11"
-          size="sm"
-          isDisabled={!answer.trim() || action.busy}
-          onPress={() => respond(answer)}
-        >
-          {t("Antworten")}
-        </Button>
-        <Button
-          className="min-h-11"
-          size="sm"
-          variant="ghost"
-          isDisabled={action.busy}
-          onPress={() => respond("", "dismissed")}
-        >
-          {t("Verwerfen")}
-        </Button>
-      </div>
+            <Label>{t("Eigene Antwort")}</Label>
+            <TextArea className="min-h-11" rows={1} />
+            <FieldError></FieldError>
+          </TextField>
+          <Failure message={action.error} />
+          <div className="flex gap-2">
+            <Button
+              className="min-h-11"
+              size="sm"
+              isDisabled={!answer.trim() || action.busy}
+              onPress={() => respond(answer)}
+            >
+              {t("Antworten")}
+            </Button>
+            <Button
+              className="min-h-11"
+              size="sm"
+              variant="ghost"
+              isDisabled={action.busy}
+              onPress={() => respond("", "dismissed")}
+            >
+              {t("Verwerfen")}
+            </Button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

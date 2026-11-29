@@ -28,6 +28,19 @@ func (i *Instance) UserProjects(userID string, limit, offset int, fields []strin
 	return i.queryResources(query, args...)
 }
 
+func (i *Instance) ProjectHasModel(projectID, providerID, modelID string) (bool, error) {
+	query := `SELECT EXISTS (SELECT 1 FROM resources WHERE kind='agent' AND parent_id=?
+		AND json_extract(data,'$.providerId')=?`
+	args := []any{projectID, providerID}
+	if modelID != "" {
+		query += ` AND json_extract(data,'$.modelId')=?`
+		args = append(args, modelID)
+	}
+	var found bool
+	err := i.readDB().QueryRow(query+`)`, args...).Scan(&found)
+	return found, err
+}
+
 func (i *Instance) ShortChats(userID string, limit, offset int, fields []string, pinned *bool) ([]map[string]any, error) {
 	if userID == "" || offset < 0 {
 		return nil, errors.New("invalid short chat listing")

@@ -26,9 +26,8 @@ type Retry struct {
 // Only inference is repeated. Partial responses are display-only and tools are
 // dispatched after Complete returns a completed response. A retry can still be
 // billable at the provider; incomplete attempts never enter conversation replay.
-func (client *HTTPClient) postWithRetry(original *http.Request, streaming ...streamRequest) (map[string]any, error) {
+func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.Request, streaming ...streamRequest) (map[string]any, error) {
 	var totalWait time.Duration
-	httpClient := client.HTTP
 	attempts := providerAttempts
 	if len(streaming) > 0 && streaming[0].singleAttempt {
 		attempts = 1

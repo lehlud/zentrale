@@ -18,15 +18,17 @@ export function ReasoningSelect({
   choice,
   onChange,
   role = "main",
+  projectId = "",
 }: {
   choice: ModelChoice;
   onChange: (choice: ModelChoice) => void;
   role?: "main" | "approver";
+  projectId?: string;
 }) {
   const { t } = useI18n();
   const { data, error, loading } = useQuery<{ model: LanguageModel | null }>(
-    "query($providerId:String!,$modelId:String!){model(providerId:$providerId,modelId:$modelId){id reasoningLevels}}",
-    { providerId: choice.providerId, modelId: choice.modelId },
+    "query($providerId:String!,$modelId:String!,$projectId:String!){model(providerId:$providerId,modelId:$modelId,projectId:$projectId){id reasoningLevels}}",
+    { providerId: choice.providerId, modelId: choice.modelId, projectId },
   );
   const levels = data?.model?.reasoningLevels ?? [];
   const knownLevels = levels.length > 0;

@@ -19,6 +19,7 @@ import { CodeSnippet } from "./code-snippet";
 import type { Provider, ProviderKind } from "./generated";
 import { ProviderSignIn } from "./provider-login";
 import { useI18n } from "./preferences";
+import { useSessionUser } from "./session";
 import { Failure, Inspect } from "./ui";
 
 export const loginLabels: Record<string, string> = {
@@ -37,16 +38,19 @@ const modalPresets = ["jialinyyzz/humanizer", "abacusai/Smaug-Humanizer"];
 export function ProviderEditor({
   initial,
   kinds,
+  personal = false,
   onClose,
   onSaved,
 }: {
   initial: Record<string, unknown>;
   kinds: ProviderKind[];
+  personal?: boolean;
   onClose: () => void;
   onSaved?: (provider: Provider) => void;
 }) {
   const { t } = useI18n();
   const api = useAPI();
+  const user = useSessionUser();
   const [value, setValue] = useState<Record<string, unknown>>(() => {
     const destination = String(initial.baseUrl ?? "");
     const native =
@@ -178,8 +182,13 @@ export function ProviderEditor({
     try {
       if (managedModal) {
         const result = await api.mutate<{ setupModalHumanizer: Provider }>(
-          "mutation($tokenId:String,$tokenSecret:String,$modelId:String){setupModalHumanizer(tokenId:$tokenId,tokenSecret:$tokenSecret,modelId:$modelId){id}}",
-          { tokenId: tokenID, tokenSecret, modelId: value.modalModelId },
+          "mutation($tokenId:String,$tokenSecret:String,$modelId:String,$personal:Boolean){setupModalHumanizer(tokenId:$tokenId,tokenSecret:$tokenSecret,modelId:$modelId,personal:$personal){id}}",
+          {
+            tokenId: tokenID,
+            tokenSecret,
+            modelId: value.modalModelId,
+            ...(personal ? { personal: true } : {}),
+          },
         );
         onSaved?.(result.setupModalHumanizer);
         onClose();
@@ -190,6 +199,7 @@ export function ProviderEditor({
         {
           input: {
             id: value.id,
+            ...(personal ? { ownerId: user?.id } : {}),
             name: value.name,
             kind: value.kind,
             authMode: value.authMode,

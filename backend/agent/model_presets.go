@@ -62,6 +62,9 @@ func (engine *Engine) SaveModelPresetPolicy(scope string, policy ModelPresetPoli
 	unique := make([]domain.ModelChoice, 0, len(policy.Presets))
 	resolved := make(map[domain.ModelChoice]domain.ModelChoice, len(policy.Presets))
 	for _, choice := range policy.Presets {
+		if err := engine.requireProviderScope(choice.ProviderID, ""); err != nil {
+			return err
+		}
 		if _, err := engine.validateModelChoice(choice); err != nil {
 			return err
 		}
@@ -177,6 +180,21 @@ func (engine *Engine) requireModelPreset(scope string, choice domain.ModelChoice
 }
 
 func (engine *Engine) resolveScopedChoice(scope, userID string, choice domain.ModelChoice, role string) (domain.ModelChoice, error) {
+	if choice.ProviderID != "" {
+		owner, err := engine.providerOwner(choice.ProviderID)
+		if err != nil {
+			return choice, err
+		}
+		if owner != "" {
+			if owner != userID {
+				return choice, errors.New("model provider is not available in this conversation")
+			}
+			if _, err := engine.validateModelChoice(choice); err != nil {
+				return choice, err
+			}
+			return engine.normalizeReasoning(choice, role)
+		}
+	}
 	policy, err := engine.storedModelPresetPolicy(scope)
 	if err != nil {
 		return choice, err
@@ -211,6 +229,37 @@ func (engine *Engine) resolveScopedChoice(scope, userID string, choice domain.Mo
 }
 
 func (engine *Engine) recordModelChoice(record domain.Agent) (domain.ModelChoice, error) {
-	ownerID := record.ChatOwnerID
+	ownerID, err := engine.modelChoiceOwner(record, record.ProviderID)
+	if err != nil {
+		return domain.ModelChoice{}, err
+	}
 	return engine.resolveScopedChoice(modelScope(record), ownerID, agentModelChoice(record), record.Role)
+}
+
+func (engine *Engine) providerOwner(providerID string) (string, error) {
+	var provider domain.Provider
+	err := engine.Store.LoadFields("provider", providerID, &provider, []string{"ownerId"})
+	return provider.OwnerID, err
+}
+
+func (engine *Engine) requireProviderScope(providerID, ownerID string) error {
+	owner, err := engine.providerOwner(providerID)
+	if err != nil {
+		return err
+	}
+	if owner != "" && owner != ownerID {
+		return errors.New("model provider is not available in this conversation")
+	}
+	return nil
+}
+
+func (engine *Engine) modelChoiceOwner(record domain.Agent, providerID string) (string, error) {
+	if record.ChatOwnerID != "" || providerID == "" {
+		return record.ChatOwnerID, nil
+	}
+	owner, err := engine.providerOwner(providerID)
+	if err != nil || owner == "" {
+		return "", err
+	}
+	return engine.conversationOwner(record)
 }

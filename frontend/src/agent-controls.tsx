@@ -235,6 +235,7 @@ export function AgentControls({
       {modelAgentId && (
         <ConversationModelDialog
           agentId={modelAgentId}
+          projectId={project.id}
           onClose={() => setModelAgentId("")}
         />
       )}

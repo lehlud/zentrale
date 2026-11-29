@@ -8,6 +8,10 @@ import (
 )
 
 func (engine *Engine) SetProjectMember(projectID, ownerID, memberID string, add bool) error {
+	return engine.SetProjectMemberAccess(projectID, ownerID, memberID, add, false)
+}
+
+func (engine *Engine) SetProjectMemberAccess(projectID, ownerID, memberID string, add, readOnly bool) error {
 	engine.configMu.Lock()
 	defer engine.configMu.Unlock()
 
@@ -37,7 +41,14 @@ func (engine *Engine) SetProjectMember(projectID, ownerID, memberID string, add 
 		project.MemberIDs = slices.DeleteFunc(project.MemberIDs, func(id string) bool { return id == memberID })
 	}
 
-	if err := engine.Store.Patch("project", project.ID, map[string]any{"memberIds": project.MemberIDs}); err != nil {
+	project.ReadOnlyMemberIDs = slices.DeleteFunc(project.ReadOnlyMemberIDs, func(id string) bool { return id == memberID })
+	if add && readOnly {
+		project.ReadOnlyMemberIDs = append(project.ReadOnlyMemberIDs, memberID)
+	}
+
+	if err := engine.Store.Patch("project", project.ID, map[string]any{
+		"memberIds": project.MemberIDs, "readOnlyMemberIds": project.ReadOnlyMemberIDs,
+	}); err != nil {
 		return err
 	}
 	engine.Emit("resources", "", nil)

@@ -41,8 +41,25 @@ func (engine *Engine) CreateWithModelsFor(
 	if err := engine.Store.Load("project", projectID, &project); err != nil {
 		return domain.Agent{}, err
 	}
+	if (userID != "" && userID != project.Owner()) || parentID != "" {
+		for _, choice := range []domain.ModelChoice{mainChoice, approverChoice} {
+			if choice.ProviderID == "" {
+				continue
+			}
+			owner, err := engine.providerOwner(choice.ProviderID)
+			if err != nil {
+				return domain.Agent{}, err
+			}
+			if owner != "" {
+				found, err := engine.Store.ProjectHasModel(projectID, choice.ProviderID, choice.ModelID)
+				if err != nil || !found {
+					return domain.Agent{}, errors.New("private model is not configured in this project")
+				}
+			}
+		}
+	}
 
-	mainChoice, err := engine.resolveScopedChoice(ProjectModels, userID, mainChoice, "main")
+	mainChoice, err := engine.resolveScopedChoice(ProjectModels, project.Owner(), mainChoice, "main")
 	if err != nil {
 		return domain.Agent{}, err
 	}
@@ -52,7 +69,7 @@ func (engine *Engine) CreateWithModelsFor(
 		return domain.Agent{}, err
 	}
 	if role == "main" {
-		approverChoice, err = engine.resolveScopedChoice(ProjectModels, userID, approverChoice, "approver")
+		approverChoice, err = engine.resolveScopedChoice(ProjectModels, project.Owner(), approverChoice, "approver")
 		if err != nil {
 			return domain.Agent{}, err
 		}

@@ -11,6 +11,83 @@ import {
 import { installPushFixture } from "./fixtures/push-fixture";
 import { bootstrapData, isTranscriptQuery } from "./fixtures/bootstrap-data";
 
+test("a shared project's private model is selectable alongside released presets", async ({
+  page,
+}) => {
+  const sharedProject = { ...project, ownerId: "project-owner" };
+  const globalChoice = {
+    providerId: "global-provider",
+    modelId: "global-model",
+    reasoningLevel: "high",
+  };
+  const privateModel = {
+    ...catalogModels[0],
+    id: "shared-private-model",
+    name: "Private project model",
+    providerId: "private-provider",
+    reasoningLevels: ["low", "high"],
+  };
+  const modelProviders = [
+    { id: globalChoice.providerId, name: "Global", personal: false },
+    { id: privateModel.providerId, name: "Private account", personal: true },
+  ];
+  let main = globalChoice;
+  const resolve = (query: string, variables: Record<string, any> = {}) => {
+    if (query.includes("status{")) return { status: adminStatus };
+    if (query.includes("conversationModels(")) {
+      expect(variables.projectId).toBe(project.id);
+      return {
+        conversationModels: { main, approver: globalChoice },
+        conversationModelPresets: [globalChoice],
+        modelProviders,
+      };
+    }
+    if (
+      query.includes("models(providerId:") ||
+      query.includes("model(providerId:")
+    ) {
+      expect(variables.projectId).toBe(project.id);
+      expect(variables.providerId).toBe(privateModel.providerId);
+      return { models: [privateModel], model: privateModel };
+    }
+    if (query.includes("setConversationModel(")) {
+      main = variables.choice;
+      return { setConversationModel: true };
+    }
+    if (isTranscriptQuery(query)) {
+      return bootstrapData(
+        query,
+        { ...transcript, agent: { ...agent, ...main } },
+        { project: sharedProject, agents },
+      );
+    }
+    return config;
+  };
+  const push = await installPushFixture(page, resolve);
+  await page.route("**/graphql", async (route) => {
+    const { query, variables } = route.request().postDataJSON();
+    await route.fulfill({ json: { data: resolve(query, variables) } });
+    if (query.includes("setConversationModel(")) await push.push();
+  });
+  await page.goto(`/#/projects/${project.id}?agent=${agent.id}`);
+  await page
+    .getByRole("button", { name: "Projektaktionen", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Modelle ändern", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Modelle der Unterhaltung",
+    exact: true,
+  });
+  await dialog.getByText("Persönliches Modell", { exact: true }).click();
+  await dialog.getByRole("option", { name: /Private project model/ }).click();
+  await dialog
+    .getByRole("button", { name: "Auswahl übernehmen", exact: true })
+    .click();
+  await expect.poll(() => main.modelId).toBe(privateModel.id);
+});
+
 test("the conversation menu changes both models and their reasoning while the agent runs", async ({
   page,
 }) => {

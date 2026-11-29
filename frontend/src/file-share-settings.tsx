@@ -6,7 +6,7 @@ import { useI18n } from "./preferences";
 import { Failure, Inspect, useAction } from "./ui";
 
 const fields =
-  "id name protocol endpoint root username hostKeySha256 restricted userIds";
+  "id name protocol endpoint root username hostKeySha256 restricted userIds excludedUserIds";
 type ShareUser = Pick<User, "id" | "name" | "username" | "disabled">;
 const defaultShare: FileShareConfig = {
   id: "",
@@ -18,6 +18,7 @@ const defaultShare: FileShareConfig = {
   hostKeySha256: "",
   restricted: false,
   userIds: [],
+  excludedUserIds: [],
 };
 const fieldClass =
   "min-h-10 min-w-0 rounded-lg border border-border bg-surface px-3";
@@ -55,7 +56,13 @@ export function FileShareSettings() {
               <span className="truncate">{share.name}</span>
               <span className="text-muted">
                 {share.protocol} ·{" "}
-                {t(share.restricted ? "Ausgewählte Benutzer" : "Alle Benutzer")}
+                {t(
+                  share.restricted
+                    ? "Ausgewählte Benutzer"
+                    : share.excludedUserIds?.length
+                      ? "Alle außer ausgewählten Benutzern"
+                      : "Alle Benutzer",
+                )}
               </span>
             </Button>
           </li>
@@ -87,22 +94,35 @@ function ShareEditor({
   const check = useAction();
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState(share);
+  const [access, setAccess] = useState(
+    share.restricted
+      ? "selected"
+      : share.excludedUserIds?.length
+        ? "except"
+        : "all",
+  );
   const [password, setPassword] = useState("");
   const [remove, setRemove] = useState(false);
   const [testUser, setTestUser] = useState("");
   const [entryCount, setEntryCount] = useState<number | null>(null);
   const domainShare = draft.protocol === "domainshare";
+  const selectedIDs =
+    (access === "except" ? draft.excludedUserIds : draft.userIds) ?? [];
+  const limited = access !== "all";
   const testUsers = users.filter(
     (user) =>
-      !user.disabled && (!draft.restricted || draft.userIds.includes(user.id)),
+      !user.disabled &&
+      (access === "selected"
+        ? selectedIDs.includes(user.id)
+        : access !== "except" || !selectedIDs.includes(user.id)),
   );
   const testUserId = testUsers.some((user) => user.id === testUser)
     ? testUser
-    : draft.restricted
+    : limited
       ? (testUsers[0]?.id ?? "")
       : "";
   const needsTestUser =
-    domainShare || draft.restricted || draft.root.includes("{username}");
+    domainShare || limited || draft.root.includes("{username}");
   const address = {
     smb: "smb://server/freigabe",
     sftp: "sftp://server:22",
@@ -124,8 +144,7 @@ function ShareEditor({
   }
 
   function checkConnection() {
-    if (!form.current?.reportValidity() || (draft.restricted && !testUserId))
-      return;
+    if (!form.current?.reportValidity() || (limited && !testUserId)) return;
 
     setEntryCount(null);
     void check.run(
@@ -275,18 +294,35 @@ function ShareEditor({
             {t("Verfügbar für")}
             <select
               className={fieldClass}
-              value={draft.restricted ? "selected" : "all"}
-              onChange={(event) =>
-                change("restricted", event.target.value === "selected")
-              }
+              value={access}
+              onChange={(event) => {
+                const next = event.target.value;
+                setAccess(next);
+                setDraft((current) => ({
+                  ...current,
+                  restricted: next === "selected",
+                  userIds: [],
+                  excludedUserIds: [],
+                }));
+                resetCheck();
+              }}
             >
               <option value="all">{t("Alle Benutzer")}</option>
               <option value="selected">{t("Ausgewählte Benutzer")}</option>
+              <option value="except">
+                {t("Alle außer ausgewählten Benutzern")}
+              </option>
             </select>
           </label>
-          {draft.restricted && (
+          {limited && (
             <fieldset className="grid max-h-44 gap-1 overflow-y-auto rounded-lg border border-border p-2">
-              <legend className="px-1">{t("Benutzer mit Zugriff")}</legend>
+              <legend className="px-1">
+                {t(
+                  access === "except"
+                    ? "Ausgeschlossene Benutzer"
+                    : "Benutzer mit Zugriff",
+                )}
+              </legend>
               {users.map((user) => (
                 <label
                   key={user.id}
@@ -294,13 +330,13 @@ function ShareEditor({
                 >
                   <input
                     type="checkbox"
-                    checked={draft.userIds.includes(user.id)}
+                    checked={selectedIDs.includes(user.id)}
                     onChange={(event) =>
                       change(
-                        "userIds",
+                        access === "except" ? "excludedUserIds" : "userIds",
                         event.target.checked
-                          ? [...draft.userIds, user.id]
-                          : draft.userIds.filter((id) => id !== user.id),
+                          ? [...selectedIDs, user.id]
+                          : selectedIDs.filter((id) => id !== user.id),
                       )
                     }
                   />
@@ -324,10 +360,10 @@ function ShareEditor({
                     resetCheck();
                   }}
                 >
-                  {!draft.restricted && (
+                  {!limited && (
                     <option value="">{t("Angemeldeter Benutzer")}</option>
                   )}
-                  {draft.restricted && !testUsers.length && (
+                  {limited && !testUsers.length && (
                     <option value="">
                       {t("Kein aktiver Benutzer ausgewählt")}
                     </option>
@@ -344,7 +380,7 @@ function ShareEditor({
               type="button"
               variant="secondary"
               isPending={check.busy}
-              isDisabled={action.busy || (draft.restricted && !testUserId)}
+              isDisabled={action.busy || (limited && !testUserId)}
               onPress={checkConnection}
             >
               {t("Verbindung prüfen")}

@@ -1307,6 +1307,25 @@
             }
           },
           {
+            "name": "excludedUserIds",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "LIST",
+                "name": null,
+                "ofType": {
+                  "kind": "NON_NULL",
+                  "name": null,
+                  "ofType": {
+                    "kind": "SCALAR",
+                    "name": "String"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "hostKeySha256",
             "type": {
               "kind": "NON_NULL",
@@ -1423,6 +1442,22 @@
               "kind": "SCALAR",
               "name": "String",
               "ofType": null
+            }
+          },
+          {
+            "name": "excludedUserIds",
+            "type": {
+              "kind": "LIST",
+              "name": null,
+              "ofType": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "SCALAR",
+                  "name": "String",
+                  "ofType": null
+                }
+              }
             }
           },
           {
@@ -3600,6 +3635,18 @@
             }
           },
           {
+            "name": "ownerId",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
             "name": "port",
             "type": {
               "kind": "NON_NULL",
@@ -3861,6 +3908,14 @@
           },
           {
             "name": "name",
+            "type": {
+              "kind": "SCALAR",
+              "name": "String",
+              "ofType": null
+            }
+          },
+          {
+            "name": "ownerId",
             "type": {
               "kind": "SCALAR",
               "name": "String",
@@ -4479,6 +4534,18 @@
               "ofType": {
                 "kind": "SCALAR",
                 "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "personal",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "Boolean",
                 "ofType": null
               }
             }
@@ -5667,6 +5734,25 @@
             }
           },
           {
+            "name": "readOnlyMemberIds",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "LIST",
+                "name": null,
+                "ofType": {
+                  "kind": "NON_NULL",
+                  "name": null,
+                  "ofType": {
+                    "kind": "SCALAR",
+                    "name": "String"
+                  }
+                }
+              }
+            }
+          },
+          {
             "name": "repositoryCheckoutPaths",
             "type": {
               "kind": "NON_NULL",
@@ -5907,6 +5993,18 @@
               "ofType": {
                 "kind": "SCALAR",
                 "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "readOnly",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "Boolean",
                 "ofType": null
               }
             }
@@ -6221,6 +6319,18 @@
             }
           },
           {
+            "name": "ownerId",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
             "name": "promptCacheMode",
             "type": {
               "kind": "NON_NULL",
@@ -6326,6 +6436,14 @@
           },
           {
             "name": "oauthProjectId",
+            "type": {
+              "kind": "SCALAR",
+              "name": "String",
+              "ofType": null
+            }
+          },
+          {
+            "name": "ownerId",
             "type": {
               "kind": "SCALAR",
               "name": "String",
@@ -7355,6 +7473,18 @@
           },
           {
             "name": "host",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "ownerId",
             "type": {
               "kind": "NON_NULL",
               "name": null,

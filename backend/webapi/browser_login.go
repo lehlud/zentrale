@@ -68,8 +68,8 @@ func (builder *schemaBuilder) completeBrowserLogin() *graphql.Field {
 			}
 
 			if len(parts) == 3 && parts[0] == "provider" {
-				if !owner.IsAdmin() {
-					return false, errAdministratorRequired
+				if err := builder.server.manageProviderLogin(owner, parts[1]); err != nil {
+					return false, err
 				}
 				login, err := builder.server.Engine.CompleteGoogleLogin(
 					params.Context, parts[1], stateValue, params.Args["code"].(string), state(params.Context).sessionHash,

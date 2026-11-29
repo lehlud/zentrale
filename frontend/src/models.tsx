@@ -22,14 +22,18 @@ import { Icon } from "./icons";
 const modelFields =
   "id name providerId contextWindow inputPrice outputPrice cachedPrice pricesKnown metadataEstimated reasoningLevels";
 
-export function useModels(providerId: string, totalModels?: number) {
+export function useModels(
+  providerId: string,
+  totalModels?: number,
+  projectId = "",
+) {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
-  const key = providerId + ":" + search;
+  const key = projectId + ":" + providerId + ":" + search;
   const pageSize = 50;
   const result = useQuery<{ models: LanguageModel[] }>(
-    `query($providerId:String!,$search:String!,$offset:Int!){models(providerId:$providerId,search:$search,limit:50,offset:$offset){${modelFields}}}`,
-    { providerId, search, offset },
+    `query($providerId:String!,$search:String!,$offset:Int!,$projectId:String!){models(providerId:$providerId,search:$search,limit:50,offset:$offset,projectId:$projectId){${modelFields}}}`,
+    { providerId, search, offset, projectId },
   );
   const [collection, setCollection] = useState<{
     key: string;
@@ -80,6 +84,7 @@ type ModelChoiceFormProps = {
   providers: Pick<Provider, "id" | "name">[];
   value: ModelChoice;
   role?: "main" | "approver" | "humanizer";
+  projectId?: string;
   onApply: (choice: ModelChoice) => void | Promise<void>;
 };
 
@@ -110,6 +115,7 @@ export function ModelChoiceForm({
   providers,
   value,
   role = "main",
+  projectId,
   onApply,
 }: ModelChoiceFormProps) {
   const { t } = useI18n();
@@ -156,6 +162,7 @@ export function ModelChoiceForm({
         <ModelChoiceList
           key={providerId}
           providerId={providerId}
+          projectId={projectId}
           value={draft}
           onChoose={(choice) =>
             setDraft((previous) =>
@@ -170,7 +177,12 @@ export function ModelChoiceForm({
       {role !== "humanizer" &&
         draft.modelId &&
         draft.providerId === providerId && (
-          <ReasoningSelect choice={draft} onChange={setDraft} role={role} />
+          <ReasoningSelect
+            choice={draft}
+            onChange={setDraft}
+            role={role}
+            projectId={projectId}
+          />
         )}
       <Failure message={action.error} />
       <Button
@@ -195,16 +207,18 @@ export function ModelChoiceForm({
 
 function ModelChoiceList({
   providerId,
+  projectId,
   value,
   onChoose,
 }: {
   providerId: string;
+  projectId?: string;
   value: ModelChoice;
   onChoose: (value: ModelChoice) => void;
 }) {
   const { t, numberLocale } = useI18n();
   const api = useAPI();
-  const models = useModels(providerId);
+  const models = useModels(providerId, undefined, projectId);
 
   return (
     <div className="space-y-4">

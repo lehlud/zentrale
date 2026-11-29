@@ -3,6 +3,7 @@ package webapi
 import (
 	"errors"
 	"reflect"
+	"slices"
 
 	"github.com/graphql-go/graphql"
 	"github.com/lehlud/zentrale/auth"
@@ -12,6 +13,7 @@ import (
 type ProjectMember struct {
 	Username string `json:"username"`
 	Name     string `json:"name"`
+	ReadOnly bool   `json:"readOnly"`
 }
 
 type ProjectTarget struct {
@@ -33,14 +35,15 @@ func (builder *schemaBuilder) projectMemberFields(queries, mutations graphql.Fie
 
 			targets := make([]map[string]any, 0)
 			for _, kind := range []string{"machine", "pool"} {
-				rows, err := server.Store.ListFields(kind, nil, 500, 0, []string{"id", "name", "jumpHostOnly"})
+				rows, err := server.Store.ScopedResourceFields(kind, user.ID, true, 500, 0, []string{"id", "name", "jumpHostOnly", "ownerId"})
 				if err != nil {
 					return nil, err
 				}
 
 				for _, row := range rows {
 					id, _ := row["id"].(string)
-					if row["jumpHostOnly"] != true && hasProjectTarget(user, grants, kind, id) {
+					owner, _ := row["ownerId"].(string)
+					if row["jumpHostOnly"] != true && hasProjectTarget(user, grants, kind, id, owner) {
 						targets = append(targets, map[string]any{"id": row["id"], "name": row["name"], "kind": kind})
 					}
 				}
@@ -74,7 +77,7 @@ func (builder *schemaBuilder) projectMemberFields(queries, mutations graphql.Fie
 				if err != nil {
 					return nil, err
 				}
-				members = append(members, ProjectMember{Username: account.Username, Name: account.Name})
+				members = append(members, ProjectMember{Username: account.Username, Name: account.Name, ReadOnly: slices.Contains(project.ReadOnlyMemberIDs, id)})
 			}
 			return mapList(members), nil
 		}),
@@ -82,6 +85,7 @@ func (builder *schemaBuilder) projectMemberFields(queries, mutations graphql.Fie
 
 	args := gitStringArgs("projectId", "username")
 	args["add"] = &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.Boolean)}
+	args["readOnly"] = &graphql.ArgumentConfig{Type: graphql.Boolean, DefaultValue: false}
 	mutations["setProjectMember"] = &graphql.Field{
 		Type: graphql.Boolean,
 		Args: args,
@@ -99,7 +103,8 @@ func (builder *schemaBuilder) projectMemberFields(queries, mutations graphql.Fie
 			if err != nil {
 				return false, errors.New("user not found")
 			}
-			err = server.Engine.SetProjectMember(id, user.ID, account.ID, params.Args["add"].(bool))
+			readOnly, _ := params.Args["readOnly"].(bool)
+			err = server.Engine.SetProjectMemberAccess(id, user.ID, account.ID, params.Args["add"].(bool), readOnly)
 			return err == nil, err
 		}),
 	}

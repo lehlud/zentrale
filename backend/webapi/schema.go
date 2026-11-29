@@ -116,6 +116,7 @@ func (server *Server) Schema() (graphql.Schema, error) {
 	builder.projectMemberFields(queries, mutations)
 	builder.projectTargetGrantFields(queries, mutations)
 	server.protectProjectFields(queries, mutations)
+	server.protectScopedResources(queries, mutations)
 	restrictAdminFields(queries, mutations)
 	return graphql.NewSchema(graphql.SchemaConfig{
 		Query:    graphql.NewObject(graphql.ObjectConfig{Name: "Query", Fields: queries}),
@@ -125,14 +126,12 @@ func (server *Server) Schema() (graphql.Schema, error) {
 
 func restrictAdminFields(queries, mutations graphql.Fields) {
 	for _, name := range []string{
-		"machines", "pools", "poolConfiguration", "sshKeys", "trustedKeys", "providerLogin", "providers", "providerKinds", "humanizerSettings",
+		"pools", "poolConfiguration", "humanizerSettings",
 	} {
 		queries[name].Resolve = adminOnly(queries[name].Resolve)
 	}
 	for _, name := range []string{
-		"saveMachine", "savePool", "trustHostKey", "generateSSHKey", "renameSSHKey", "deleteSSHKey", "testMachine", "testPool",
-		"saveProvider", "testProvider", "saveModelMetadata", "setModelDefaults", "setHumanizer", "setupModalHumanizer",
-		"refreshModels", "beginProviderLogin", "pollProviderLogin", "cancelProviderLogin", "disconnectProvider",
+		"savePool", "testPool", "setModelDefaults", "setHumanizer",
 		"setGitHubToken",
 	} {
 		mutations[name].Resolve = adminOnly(mutations[name].Resolve)

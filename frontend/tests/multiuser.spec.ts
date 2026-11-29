@@ -57,6 +57,23 @@ test("a member can create a private short chat, not a project", async ({
     await expect(
       page.getByRole("button", { name: "Admin", exact: true }),
     ).toHaveCount(0);
+    await page.getByRole("button", { name: "Einstellungen öffnen" }).click();
+    await page
+      .getByRole("menuitem", { name: "Persönliche SSH-Schlüssel" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Persönliche SSH-Schlüssel" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "SSH-Schlüssel erzeugen" }).click();
+    await expect(
+      page.getByRole("heading", { name: /^Schlüssel \d+$/ }),
+    ).toBeVisible();
+    const keys = await graphql<{ sshKeys: { id: number }[] }>(
+      page.request,
+      "{sshKeys(personal:true){id}}",
+    );
+    expect(keys.sshKeys).toHaveLength(1);
+    await page.goto("/#/projects");
     const denied = await page.request.post("/graphql", {
       data: {
         query:

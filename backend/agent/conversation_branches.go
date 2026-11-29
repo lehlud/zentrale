@@ -53,6 +53,12 @@ func (engine *Engine) BranchConversation(ctx context.Context, userID, agentID, m
 	if err != nil {
 		return domain.Agent{}, err
 	}
+	if source.ProjectID != "" {
+		var project domain.Project
+		if err := engine.Store.Load("project", source.ProjectID, &project); err != nil || !project.CanWrite(userID) {
+			return domain.Agent{}, errors.New("project is shared read-only or archived")
+		}
+	}
 
 	if err := engine.ctx.Err(); err != nil {
 		return domain.Agent{}, err

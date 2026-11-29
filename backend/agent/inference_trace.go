@@ -45,7 +45,12 @@ func (engine *Engine) meteredInference(ctx context.Context, agentID, purpose str
 			snapshot.agentID == agentID && snapshot.choice != agentModelChoice(record) {
 			return providers.Result{}, errConversationModelChanged
 		}
-		if purpose != "humanizer" {
+		if request.Config.OwnerID != "" {
+			owner, err := engine.conversationOwner(record)
+			if err != nil || owner != request.Config.OwnerID {
+				return providers.Result{}, errors.New("model provider is not available in this conversation")
+			}
+		} else if purpose != "humanizer" {
 			choice := domain.ModelChoice{
 				ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: request.ReasoningLevel,
 			}

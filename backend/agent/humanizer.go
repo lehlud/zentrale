@@ -56,6 +56,9 @@ func (engine *Engine) SaveHumanizer(settings domain.HumanizerSettings) error {
 		if err != nil {
 			return err
 		}
+		if provider.OwnerID != "" {
+			return errors.New("the global Humanizer requires a global provider")
+		}
 		if provider.ModalModelID != "" && settings.Hosted.ModelID != provider.ModalModelID {
 			return errors.New("choose the model deployed by this managed Modal connection")
 		}
@@ -69,6 +72,9 @@ func (engine *Engine) SaveHumanizer(settings domain.HumanizerSettings) error {
 			return err
 		}
 	case hasModel:
+		if err := engine.requireProviderScope(settings.Model.ProviderID, ""); err != nil {
+			return err
+		}
 		if _, err := engine.validateModelChoice(settings.Model); err != nil {
 			return err
 		}

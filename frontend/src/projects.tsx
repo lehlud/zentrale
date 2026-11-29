@@ -105,6 +105,7 @@ function projectInput(value: Record<string, unknown>) {
     executionTarget,
     checkoutPathsText,
     ownerId: _owner,
+    readOnlyMemberIds: _readOnly,
     archived: _archived,
     archivePending: _pending,
     ...input
@@ -460,6 +461,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       : selectedAgent?.id;
 
   const owner = user?.id === (data.project.ownerId || "initial-admin");
+  const readOnly =
+    !owner && (data.project.readOnlyMemberIds ?? []).includes(user?.id ?? "");
 
   if (data.project.archived) {
     return (
@@ -505,6 +508,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         onProjectDialog={setProjectDialog}
         focusAgentId={focusAgentId}
         onFocusAgent={setFocusAgentId}
+        readOnly={readOnly}
       />
       {projectDialog === "move" && owner && (
         <MoveProject
@@ -518,7 +522,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           onClose={() => setProjectDialog("")}
         />
       )}
-      {projectDialog === "sources" && (
+      {projectDialog === "sources" && !readOnly && (
         <Inspect
           title={t("Quellen verwalten")}
           onClose={() => setProjectDialog("")}
@@ -526,7 +530,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <Sources projectId={projectId} />
         </Inspect>
       )}
-      {projectDialog === "editor" && (
+      {projectDialog === "editor" && !readOnly && (
         <Inspect
           title={t("Editorverbindung")}
           onClose={() => setProjectDialog("")}

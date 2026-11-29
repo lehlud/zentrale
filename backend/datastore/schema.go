@@ -16,6 +16,14 @@ CREATE TABLE IF NOT EXISTS private_ssh_keys (
     purpose_id VARCHAR NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS known_ssh_keys (x509_data BLOB PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS personal_ssh_keys (
+    key_id INTEGER PRIMARY KEY REFERENCES private_ssh_keys(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_known_ssh_keys (
+    owner_id TEXT NOT NULL, x509_data BLOB NOT NULL,
+    PRIMARY KEY(owner_id,x509_data)
+);
 CREATE TABLE IF NOT EXISTS settings (name VARCHAR PRIMARY KEY, value VARCHAR NOT NULL);
 CREATE TABLE IF NOT EXISTS credential_records (name VARCHAR PRIMARY KEY, ciphertext BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash VARCHAR PRIMARY KEY, expires_at TIMESTAMP NOT NULL);
@@ -87,6 +95,8 @@ func initializeSchema(db *sql.DB) error {
 	for _, query := range []string{
 		"SELECT id,x509_data,purpose,purpose_id FROM private_ssh_keys LIMIT 0",
 		"SELECT x509_data FROM known_ssh_keys LIMIT 0",
+		"SELECT key_id,owner_id FROM personal_ssh_keys LIMIT 0",
+		"SELECT owner_id,x509_data FROM personal_known_ssh_keys LIMIT 0",
 		"SELECT name,value FROM settings LIMIT 0",
 		"SELECT name,ciphertext FROM credential_records LIMIT 0",
 		"SELECT token_hash,expires_at FROM sessions LIMIT 0",

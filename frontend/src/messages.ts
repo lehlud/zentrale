@@ -1,6 +1,24 @@
 // German source labels are stable translation keys. Keep technical identifiers,
 // user content and provider model names outside this dictionary.
 export const english: Record<string, string> = {
+  "Persönliche Provider": "Personal providers",
+  "Persönliche Fernmaschinen": "Personal remote machines",
+  "Persönliche SSH-Schlüssel": "Personal SSH keys",
+  "Persönliches Modell": "Personal model",
+  "Persönlichen Provider verbinden": "Connect a personal provider",
+  "Für Hauptagent und Auto-Approver wird je ein Modell benötigt.":
+    "Select a model for the main agent and one for the auto-approver.",
+  "Projekt · Schreibgeschützt": "Project · Read-only",
+  "Alle außer ausgewählten Benutzern": "Everyone except selected users",
+  "Ausgeschlossene Benutzer": "Excluded users",
+  Zugriff: "Access",
+  "Zugriff für {name}": "Access for {name}",
+  "Nur lesen": "Read-only",
+  Schreiben: "Can edit",
+  "Mit Schreibzugriff können Mitglieder im Projekt arbeiten. Mit Lesezugriff können sie Unterhaltungen und Fortschritt live mitverfolgen.":
+    "Members with edit access can work in the project. Members with read-only access can follow conversations and progress live.",
+  "Der Eigentümer der Fernmaschine muss den Host-Schlüssel bestätigen.":
+    "The remote machine owner must confirm the host key.",
   "Projekt umziehen": "Move project",
   "Umzug starten": "Start move",
   "Umzug fortsetzen": "Resume move",
@@ -845,6 +863,8 @@ Object.assign(english, {
 });
 
 export const germanErrors: Record<string, string> = {
+  "project is shared read-only":
+    "Dieses Projekt ist schreibgeschützt freigegeben.",
   "Modal deployment runtime is missing from this Zentrale installation":
     "Dieser Zentrale-Installation fehlt die Modal-Laufzeit.",
   "could not install the bundled Modal SDK; this Zentrale server needs Python with venv and access to PyPI":

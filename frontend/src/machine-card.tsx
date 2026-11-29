@@ -47,7 +47,7 @@ export function MachineCard({
 
     try {
       const data = await api.query<{ testMachine: MachineConnectionCheck }>(
-        "mutation($id:String!){testMachine(id:$id){connected error hostKey{host fingerprint publicKey} sandbox{machineId mode level checkedAt error}}}",
+        "mutation($id:String!){testMachine(id:$id){connected error hostKey{host fingerprint publicKey ownerId} sandbox{machineId mode level checkedAt error}}}",
         { id: machine.id },
       );
       setResult(data.testMachine);

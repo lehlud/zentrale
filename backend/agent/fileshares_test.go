@@ -187,6 +187,25 @@ func TestChatFileShareUsesOwnerScopeWithoutRemoteEngine(t *testing.T) {
 		}
 	}
 
+	share.ExcludedUserIDs = []string{bobAccount.ID, bobAccount.ID}
+	share, err = engine.SaveFileShare(share, nil)
+	if err != nil || len(share.ExcludedUserIDs) != 1 || share.Restricted {
+		t.Fatalf("saving share exclusions: %+v, %v", share, err)
+	}
+	if visible, err := engine.chatFileShares(bobChat.ID); err != nil || len(visible) != 0 {
+		t.Fatalf("excluded user could discover share: %+v, %v", visible, err)
+	}
+	before = requests.Load()
+	if _, err := engine.ReadChatFile(t.Context(), bobChat.ID, share.ID, "notes.txt", 1024); !errors.Is(err, errChatShareUnavailable) {
+		t.Fatal("excluded user was not rejected", err)
+	}
+	if _, err := engine.CheckFileShare(t.Context(), share, nil, bobAccount.ID); err == nil || requests.Load() != before {
+		t.Fatalf("excluded user reached the remote share: %v", err)
+	}
+	if data, err := engine.ReadChatFile(t.Context(), chat.ID, share.ID, "notes.txt", 1024); err != nil || string(data) != "Hello Alice" {
+		t.Fatalf("other users lost access: %q, %v", data, err)
+	}
+
 	account.Disabled = true
 	if err := store.UpdateAccount(account, true); err != nil {
 		t.Fatal(err)

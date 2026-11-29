@@ -95,6 +95,120 @@ func TestPersonalIdentityAndProjectTargetGrants(t *testing.T) {
 	requireData(t, bob.query(t, saveProject, map[string]any{"id": "bob-work", "machine": "allowed"}))
 }
 
+func TestPersonalResourcesBelongToTheirAccountAndSharedProject(t *testing.T) {
+	admin, bob, bobID := settingsAccounts(t)
+	store := admin.engine.Store
+	const scopeLists = `{providers(personal:true){id} machines(personal:true){id} sshKeys(personal:true){id}}`
+	const saveMachine = `mutation($key:Int!){saveMachine(input:{name:"Bob's host",host:"127.0.0.1",port:22,user:"bob",keyId:$key,sandbox:"auto"}){id ownerId}}`
+	globalKey := requireData(t, admin.query(t, `mutation{generateSSHKey{id}}`, nil))["generateSSHKey"].(map[string]any)["id"]
+	privateKey := requireData(t, bob.query(t, `mutation{generateSSHKey(personal:true){id}}`, nil))["generateSSHKey"].(map[string]any)["id"]
+	rejectSettings(t, bob, saveMachine, map[string]any{"key": globalKey})
+	rejectSettings(t, admin, saveMachine, map[string]any{"key": privateKey})
+	machine := requireData(t, bob.query(t, saveMachine, map[string]any{"key": privateKey}))["saveMachine"].(map[string]any)
+	if machine["ownerId"] != bobID {
+		t.Fatal(machine)
+	}
+	vars := map[string]any{"id": machine["id"], "key": privateKey}
+	rejectSettings(t, admin, `mutation($id:String!){testMachine(id:$id){connected}}`, vars)
+	rejectSettings(t, admin, `mutation($key:Int!){renameSSHKey(id:$key,name:"Other owner's key")}`, vars)
+	ownerView := requireData(t, bob.query(t, scopeLists, nil))
+	if got := ownerView["machines"].([]any); len(got) != 1 || got[0].(map[string]any)["id"] != machine["id"] {
+		t.Fatal(ownerView)
+	}
+	for kind, value := range requireData(t, admin.query(t, scopeLists, nil)) {
+		if len(value.([]any)) != 0 {
+			t.Fatal("private resource leaked to an administrator", kind, value)
+		}
+	}
+
+	const saveProvider = `mutation{saveProvider(input:{name:"Bob's model account",kind:"openai",baseUrl:"https://127.0.0.1",credential:"test-secret"}){id ownerId}}`
+	provider := requireData(t, bob.query(t, saveProvider, nil))["saveProvider"].(map[string]any)
+	providerID := provider["id"].(string)
+	if provider["ownerId"] != bobID {
+		t.Fatal(provider)
+	}
+	model := domain.LanguageModel{ID: "private-model", Name: "Private model", ProviderID: providerID, ReasoningLevels: []string{"low", "high"}}
+	if err := store.Save("model", providerID+":"+model.ID, providerID, model); err != nil {
+		t.Fatal(err)
+	}
+	unused := model
+	unused.ID, unused.Name = "unshared-model", "Unshared model"
+	if err := store.Save("model", providerID+":"+unused.ID, providerID, unused); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.engine.SaveModelPresetPolicy(agent.ProjectModels, agent.ModelPresetPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	const createProject = `mutation($machine:String!){saveProject(input:{id:"private-work",name:"Private resources",managedWorkspace:true,machineIds:[$machine]}){id}}`
+	requireData(t, bob.query(t, createProject, map[string]any{"machine": machine["id"]}))
+	requireData(t, bob.query(t, `mutation{setProjectMember(projectId:"private-work",username:"alice",add:true)}`, nil))
+
+	const createAgent = `mutation($project:String!,$model:ModelChoiceInput!){createAgent(projectId:$project,name:"Private model",main:$model,approver:$model){id providerId modelId}}`
+	vars = map[string]any{"project": "private-work", "model": domain.ModelChoice{ProviderID: providerID, ModelID: model.ID, ReasoningLevel: "high"}}
+	for _, account := range []*apiFixture{bob, admin} {
+		conversation := requireData(t, account.query(t, createAgent, vars))["createAgent"].(map[string]any)
+		if conversation["providerId"] != providerID || conversation["modelId"] != model.ID {
+			t.Fatal(conversation)
+		}
+	}
+	seedAccessibleProject(t, store, "unrelated")
+	vars["project"] = "unrelated"
+	rejectSettings(t, admin, createAgent, vars)
+	rejectSettings(t, admin, `query($id:String!){models(providerId:$id){name}}`, map[string]any{"id": providerID})
+	sharedModels := requireData(t, admin.query(t, `query($id:String!){models(providerId:$id,projectId:"private-work"){id}}`, map[string]any{"id": providerID}))["models"].([]any)
+	if len(sharedModels) != 1 || sharedModels[0].(map[string]any)["id"] != model.ID {
+		t.Fatal("collaborator should see only the configured project model", sharedModels)
+	}
+	rejectSettings(t, admin, createAgent, map[string]any{
+		"project": "private-work", "model": domain.ModelChoice{ProviderID: providerID, ModelID: unused.ID},
+	})
+	rejectSettings(t, admin, `mutation($id:String!){deleteResource(kind:"provider",id:$id)}`, map[string]any{"id": providerID})
+	rejectSettings(t, admin, `mutation($id:String!){disconnectProvider(providerId:$id)}`, map[string]any{"id": providerID})
+}
+
+func TestReadOnlyProjectMemberCanFollowButCannotAct(t *testing.T) {
+	admin, bob, _ := settingsAccounts(t)
+	store := admin.engine.Store
+	seedAccessibleProject(t, store, "readonly-project", "readonly-agent")
+	if err := store.Save("job", "job-1", "readonly-agent", domain.Job{ID: "job-1", AgentID: "readonly-agent", Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save("question", "question-1", "readonly-agent", domain.Question{ID: "question-1", AgentID: "readonly-agent", Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	const membership = `mutation($readOnly:Boolean!){setProjectMember(projectId:"readonly-project",username:"bob",add:true,readOnly:$readOnly)}`
+	requireData(t, admin.query(t, membership, map[string]any{"readOnly": true}))
+	const transcript = `{conversationBootstrap(projectId:"readonly-project",agentId:"readonly-agent"){agent{id} jobs{id status} questions{id status}}}`
+	requireData(t, bob.query(t, transcript, nil))
+	socket := openReadOnlyPushProtocolV1(t, bob)
+	if err := socket.WriteJSON(socketQueryRequest{Type: "subscribe", RequestID: "reader", Query: transcript}); err != nil {
+		t.Fatal(err)
+	}
+	requireData(t, readReadOnlyPushProtocolV1(t, socket, "reader"))
+	checks := []string{
+		`mutation{stopJob(id:"job-1")}`,
+		`mutation{answerQuestion(id:"question-1",answer:"choice",status:"answered")}`,
+		`mutation{prompt(agentId:"readonly-agent",text:"Do something")}`,
+		`mutation{branchConversation(agentId:"readonly-agent",messageId:"message"){id}}`,
+		`mutation{deleteResource(kind:"agent",id:"readonly-agent",stopRunning:true)}`,
+		`mutation{renameAgent(agentId:"readonly-agent",name:"Changed")}`,
+		`mutation{startEditor(projectId:"readonly-project"){error}}`,
+	}
+	for _, query := range checks {
+		rejectSettings(t, bob, query, nil)
+	}
+	response, err := bob.client.Get(bob.server.URL + "/side/readonly-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("read-only user could open a side session: %d", response.StatusCode)
+	}
+	requireData(t, admin.query(t, membership, map[string]any{"readOnly": false}))
+	requireData(t, bob.query(t, `mutation{renameAgent(agentId:"readonly-agent",name:"Now writable")}`, nil))
+}
+
 func TestScopedModelSettings(t *testing.T) {
 	admin, bob, _ := settingsAccounts(t)
 	store := admin.engine.Store

@@ -17,6 +17,7 @@ export function AgentGoal({
   reviewing,
   allowDiscard = true,
   allowResume = true,
+  readOnly = false,
   compact = false,
 }: {
   goal: Goal;
@@ -24,6 +25,7 @@ export function AgentGoal({
   reviewing: boolean;
   allowDiscard?: boolean;
   allowResume?: boolean;
+  readOnly?: boolean;
   compact?: boolean;
 }) {
   const { t } = useI18n();
@@ -98,7 +100,7 @@ export function AgentGoal({
                     </p>
                   </div>
                 )}
-                {api && !terminal && (
+                {api && !terminal && !readOnly && (
                   <div className="flex flex-wrap gap-2">
                     {goal.status === "active" && (
                       <Button

@@ -78,6 +78,14 @@ func (i *Instance) ListFields(
 	limit, offset int,
 	fields []string,
 ) ([]map[string]any, error) {
+	return i.listFields(kind, parent, limit, offset, fields, nil, false)
+}
+
+func (i *Instance) ScopedResourceFields(kind, ownerID string, includeGlobal bool, limit, offset int, fields []string) ([]map[string]any, error) {
+	return i.listFields(kind, nil, limit, offset, fields, &ownerID, includeGlobal)
+}
+
+func (i *Instance) listFields(kind string, parent *string, limit, offset int, fields []string, ownerID *string, includeGlobal bool) ([]map[string]any, error) {
 	if i == nil || i.Closed() {
 		return nil, errClosed
 	}
@@ -97,6 +105,14 @@ func (i *Instance) ListFields(
 	if parent != nil {
 		q += ` AND parent_id=?`
 		args = append(args, *parent)
+	}
+	if ownerID != nil {
+		if includeGlobal {
+			q += ` AND coalesce(json_extract(data,'$.ownerId'),'') IN ('',?)`
+		} else {
+			q += ` AND coalesce(json_extract(data,'$.ownerId'),'')=?`
+		}
+		args = append(args, *ownerID)
 	}
 
 	q += ` ORDER BY created_at,id LIMIT ? OFFSET ?`
@@ -297,11 +313,21 @@ func (i *Instance) PrivateKey(id int) ([]byte, error) {
 }
 
 func (i *Instance) TrustedKeys() ([][]byte, error) {
+	return i.TrustedKeysFor("")
+}
+
+func (i *Instance) TrustedKeysFor(ownerID string) ([][]byte, error) {
 	if i == nil || i.Closed() {
 		return nil, errClosed
 	}
 
-	rows, err := i.readDB().Query(`SELECT x509_data FROM known_ssh_keys`)
+	query := `SELECT x509_data FROM known_ssh_keys`
+	var args []any
+	if ownerID != "" {
+		query = `SELECT x509_data FROM personal_known_ssh_keys WHERE owner_id=?`
+		args = append(args, ownerID)
+	}
+	rows, err := i.readDB().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +438,12 @@ func (i *Instance) Patch(kind, id string, fields map[string]any) error {
 }
 
 func (i *Instance) SearchModels(providerID, search string, limit, offset int) ([]map[string]any, error) {
+	return i.SearchProjectModels(providerID, "", search, limit, offset)
+}
+
+// A project collaborator can browse the models already configured in this
+// project when the connection belongs to the project owner.
+func (i *Instance) SearchProjectModels(providerID, projectID, search string, limit, offset int) ([]map[string]any, error) {
 	if i == nil || i.Closed() {
 		return nil, errClosed
 	}
@@ -425,7 +457,7 @@ func (i *Instance) SearchModels(providerID, search string, limit, offset int) ([
 	}
 
 	pattern := "%" + strings.ToLower(search) + "%"
-	return i.queryResources(`SELECT data FROM resources
+	query := `SELECT data FROM resources
   WHERE kind='model' AND parent_id=?
   AND (lower(json_extract(data,'$.name')) LIKE ? OR lower(json_extract(data,'$.id')) LIKE ?)
   AND NOT EXISTS (
@@ -433,8 +465,16 @@ func (i *Instance) SearchModels(providerID, search string, limit, offset int) ([
     WHERE policy.kind='model_policy' AND policy.id=resources.parent_id
       AND json_extract(policy.data,'$.restricted')=1
       AND json_extract(resources.data,'$.id') NOT IN (SELECT value FROM json_each(policy.data,'$.models'))
-  )
-  ORDER BY json_extract(data,'$.name'),id LIMIT ? OFFSET ?`, providerID, pattern, pattern, limit, offset)
+  )`
+	args := []any{providerID, pattern, pattern}
+	if projectID != "" {
+		query += ` AND json_extract(data,'$.id') IN (
+			SELECT json_extract(a.data,'$.modelId') FROM resources AS a
+			WHERE a.kind='agent' AND a.parent_id=? AND json_extract(a.data,'$.providerId')=?
+		)`
+		args = append(args, projectID, providerID)
+	}
+	return i.queryResources(query+` ORDER BY json_extract(data,'$.name'),id LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 }
 
 // Both JSON keys and paths are bound parameters, even though GraphQL validates

@@ -9,6 +9,7 @@ import {
 } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
+import { PERSONAL_RESOURCES } from "./api";
 import { ActionsMenu, type MenuAction } from "./actions-menu";
 import { MoreButton, useBatch } from "./batches";
 import { ResourceContent, useResourcePage } from "./resource-page";
@@ -27,9 +28,9 @@ import { Empty, Failure, Title } from "./ui";
 import { Icon } from "./icons";
 import { useMediaQuery } from "./media";
 
-export function Providers() {
+export function Providers({ personal = false }: { personal?: boolean }) {
   const { t } = useI18n();
-  const resource = useResourcePage();
+  const resource = useResourcePage(personal ? PERSONAL_RESOURCES : undefined);
   const { data, mutate } = resource;
   const providers = useBatch(data?.providers ?? []);
   const compact = useMediaQuery("(max-width: 1279px)");
@@ -156,7 +157,7 @@ export function Providers() {
           </Button>
         }
       >
-        {t("Provider")}
+        {t(personal ? "Persönliche Provider" : "Provider")}
       </Title>
       <Failure message={resource.error} onRetry={resource.retry} />
       <ResourceContent
@@ -308,6 +309,7 @@ export function Providers() {
       {editing && (
         <ProviderEditor
           initial={editing}
+          personal={personal}
           kinds={data?.providerKinds ?? []}
           onClose={() => setEditing(null)}
           onSaved={(provider) => setRouteParameter("provider", provider.id)}

@@ -10,7 +10,10 @@ import (
 	"github.com/lehlud/zentrale/domain"
 )
 
-func hasProjectTarget(user domain.User, grants []string, kind, id string) bool {
+func hasProjectTarget(user domain.User, grants []string, kind, id, owner string) bool {
+	if owner != "" {
+		return owner == user.ID
+	}
 	return user.IsAdmin() || slices.Contains(grants, kind+":"+id)
 }
 
@@ -31,7 +34,15 @@ func (server *Server) requireProjectTargets(user domain.User, machines, pools []
 	}
 	for kind, ids := range map[string][]string{"machine": machines, "pool": pools} {
 		for _, id := range ids {
-			if id != "" && !hasProjectTarget(user, grants, kind, id) {
+			if id == "" {
+				continue
+			}
+			var target struct {
+				OwnerID      string `json:"ownerId"`
+				JumpHostOnly bool   `json:"jumpHostOnly"`
+			}
+			if err := server.Store.LoadFields(kind, id, &target, []string{"ownerId", "jumpHostOnly"}); err != nil ||
+				target.JumpHostOnly || !hasProjectTarget(user, grants, kind, id, target.OwnerID) {
 				return errors.New("this machine or pool is not enabled for your account")
 			}
 		}
@@ -66,10 +77,11 @@ func (builder *schemaBuilder) projectTargetGrantFields(queries, mutations graphq
 			for _, grant := range grants {
 				kind, id, _ := strings.Cut(grant, ":")
 				var target struct {
-					JumpHostOnly bool `json:"jumpHostOnly"`
+					JumpHostOnly bool   `json:"jumpHostOnly"`
+					OwnerID      string `json:"ownerId"`
 				}
 				if (kind != "machine" && kind != "pool") || id == "" ||
-					server.Store.Load(kind, id, &target) != nil || target.JumpHostOnly {
+					server.Store.Load(kind, id, &target) != nil || target.JumpHostOnly || target.OwnerID != "" {
 					return false, errors.New("unknown project machine or pool")
 				}
 			}

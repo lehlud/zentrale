@@ -103,7 +103,11 @@ func (engine *Engine) SetConversationModel(agentID, role string, choice domain.M
 	if choice.ProviderID == "" || choice.ModelID == "" {
 		return errors.New("select a model")
 	}
-	choice, err = engine.resolveScopedChoice(modelScope(target), target.ChatOwnerID, choice, role)
+	owner, err := engine.modelChoiceOwner(target, choice.ProviderID)
+	if err != nil {
+		return err
+	}
+	choice, err = engine.resolveScopedChoice(modelScope(target), owner, choice, role)
 	if err != nil {
 		return err
 	}

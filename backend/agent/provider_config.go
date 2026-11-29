@@ -33,6 +33,9 @@ func (engine *Engine) SaveProvider(configuration domain.Provider) (domain.Provid
 	if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
 		return configuration, loadErr
 	}
+	if loadErr == nil && previous.OwnerID != configuration.OwnerID {
+		return configuration, errors.New("provider belongs to another resource scope")
+	}
 	if previous.Kind == "fal" {
 		_ = hosted.ValidateProvider(&previous)
 	}

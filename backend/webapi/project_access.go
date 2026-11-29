@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/graphql-go/graphql"
 	"github.com/labstack/echo/v4"
@@ -30,6 +31,7 @@ func (server *Server) saveOwnedProject(ctx context.Context, value domain.Project
 			return value, errors.New("project creation is not enabled for this account")
 		}
 		value.OwnerID = user.ID
+		value.MemberIDs, value.ReadOnlyMemberIDs = nil, nil
 	default:
 		return value, loadErr
 	}
@@ -40,6 +42,11 @@ func (server *Server) saveOwnedProject(ctx context.Context, value domain.Project
 	}
 	if user.ID != domain.InitialUserID && (value.RepositorySSHURL != "" || value.RepositorySSHKeyID != 0) {
 		return value, errors.New("use a personal Git connection instead of a global SSH key")
+	}
+	if value.RepositorySSHKeyID != 0 {
+		if owner, err := server.Store.SSHKeyOwner(value.RepositorySSHKeyID); err != nil || owner != "" {
+			return value, errors.New("unknown global repository SSH key")
+		}
 	}
 	if user.ID != domain.InitialUserID && !value.ManagedWorkspace {
 		return value, errors.New("use a managed workspace for personal projects")
@@ -57,9 +64,10 @@ func (server *Server) projectAgentAccess(user domain.User, id string, write bool
 }
 
 func (server *Server) protectProjectFields(queries, mutations graphql.Fields) {
-	for _, name := range []string{"conversationBootstrap", "sources", "agents", "editorSession", "projectMove"} {
+	for _, name := range []string{"conversationBootstrap", "sources", "agents", "projectMove"} {
 		server.projectField(queries[name], "projectId", false, false, false)
 	}
+	server.projectField(queries["editorSession"], "projectId", false, true, false)
 	server.projectField(queries["project"], "id", false, false, false)
 	server.projectField(queries["agent"], "id", true, false, false)
 	server.agentResourceField(queries["job"], "job", false)
@@ -116,6 +124,7 @@ var (
 	errProjectUnavailable = errors.New("project not found or not available")
 	errProjectArchived    = errors.New("project is archived")
 	errProjectOwner       = errors.New("project owner required")
+	errProjectReadOnly    = errors.New("project is shared read-only")
 )
 
 func canSeeProject(user domain.User, project domain.Project) bool {
@@ -134,6 +143,9 @@ func (server *Server) projectAccess(user domain.User, id string, write, ownerOnl
 	}
 	if write && project.Archived {
 		return errProjectArchived
+	}
+	if write && !project.CanWrite(user.ID) {
+		return errProjectReadOnly
 	}
 	return nil
 }
@@ -179,6 +191,34 @@ func (server *Server) projectURL(parameter string, agentID, write bool) echo.Mid
 		return func(request echo.Context) error {
 			if err := server.projectURLAccess(request, parameter, agentID, write); err != nil {
 				return err
+			}
+			if write && !agentID && strings.EqualFold(request.Request().Header.Get("Upgrade"), "websocket") {
+				token, id := server.token(request.Request()), request.Param(parameter)
+				changes, unsubscribe := server.Engine.Subscribe()
+				defer unsubscribe()
+				stillWritable := func() bool {
+					user, ok := server.Auth.User(token)
+					return ok && server.projectAccess(user, id, true, false) == nil
+				}
+				if !stillWritable() {
+					return echo.ErrNotFound
+				}
+				ctx, cancel := context.WithCancel(request.Request().Context())
+				defer cancel()
+				go func() {
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case event, open := <-changes:
+							if !open || (event.Type == "resources" && !stillWritable()) {
+								cancel()
+								return
+							}
+						}
+					}
+				}()
+				request.SetRequest(request.Request().WithContext(ctx))
 			}
 			return next(request)
 		}

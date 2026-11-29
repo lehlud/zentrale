@@ -77,7 +77,12 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		}
 	}
 
-	mutations["saveMachine"] = resourceMutation(builder, func(_ context.Context, value domain.Machine) (domain.Machine, error) {
+	mutations["saveMachine"] = resourceMutation(builder, func(ctx context.Context, value domain.Machine) (domain.Machine, error) {
+		owner, err := savedResourceScope(ctx, value.OwnerID)
+		if err != nil {
+			return value, err
+		}
+		value.OwnerID = owner
 		return server.Engine.SaveMachine(value)
 	})
 	mutations["saveProject"] = resourceMutation(builder, server.saveOwnedProject)
@@ -98,7 +103,12 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 
 		return server.Engine.SaveSource(value)
 	})
-	mutations["saveProvider"] = resourceMutation(builder, func(_ context.Context, value domain.Provider) (domain.Provider, error) {
+	mutations["saveProvider"] = resourceMutation(builder, func(ctx context.Context, value domain.Provider) (domain.Provider, error) {
+		owner, err := savedResourceScope(ctx, value.OwnerID)
+		if err != nil {
+			return value, err
+		}
+		value.OwnerID = owner
 		return server.Engine.SaveProvider(value)
 	})
 
@@ -238,21 +248,22 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		)
 	})
 
-	simple("trustHostKey", strArg("publicKey", "trust"), func(params graphql.ResolveParams) (any, error) {
+	simple("trustHostKey", scopedArgument(strArg("publicKey", "trust")), func(params graphql.ResolveParams) (any, error) {
+		owner, err := requestedResourceScope(params)
+		if err != nil {
+			return nil, err
+		}
 		raw, err := remote.DecodePublicKey(params.Args["publicKey"].(string))
 		if err != nil {
 			return nil, err
 		}
 
-		if params.Args["trust"] == "trust" {
-			return true, server.Store.TrustSSHKey(raw)
-		}
-
-		if params.Args["trust"] != "distrust" {
+		trust := params.Args["trust"].(string)
+		if trust != "trust" && trust != "distrust" {
 			return nil, errors.New("trust must be trust or distrust")
 		}
 
-		return true, server.Store.DistrustSSHKey(raw)
+		return true, server.Store.SetSSHKeyTrustFor(owner, raw, trust == "trust")
 	})
 	simple("trustRepositoryHostKey", strArg("sourceId", "host", "publicKey", "previousFingerprint"), func(params graphql.ResolveParams) (any, error) {
 		var source domain.Source
@@ -272,8 +283,13 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 
 	mutations["generateSSHKey"] = &graphql.Field{
 		Type: builder.sshKeyType(),
+		Args: scopedArgument(graphql.FieldConfigArgument{}),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			key, err := server.Store.GenerateSSHKey()
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
+			key, err := server.Store.GenerateSSHKeyFor(owner)
 			if err != nil {
 				return nil, err
 			}
@@ -288,7 +304,11 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		"id":   &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.Int)},
 		"name": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)},
 	}, func(params graphql.ResolveParams) (any, error) {
-		err := server.Store.RenameSSHKey(params.Args["id"].(int), params.Args["name"].(string))
+		id := params.Args["id"].(int)
+		if err := server.manageSSHKey(state(params.Context).user, id); err != nil {
+			return false, err
+		}
+		err := server.Store.RenameSSHKey(id, params.Args["name"].(string))
 		if err == nil {
 			server.Engine.Emit("resources", "", nil)
 		}
@@ -301,6 +321,9 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		},
 	}, func(params graphql.ResolveParams) (any, error) {
 		id := params.Args["id"].(int)
+		if err := server.manageSSHKey(state(params.Context).user, id); err != nil {
+			return false, err
+		}
 
 		return true, server.Store.DropPrivSSHKey(id)
 	})

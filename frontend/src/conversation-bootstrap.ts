@@ -12,13 +12,13 @@ const compactAgentFields = agentFields.replace(/\s+summary\b/, "");
 // on the first-paint critical path. Pagination continues using recentMessages.
 export const conversationBootstrapQuery = `query($projectId:String!, $agentId:String) {
   conversationBootstrap(projectId:$projectId, agentId:$agentId) {
-    project { id name emoji archived archivePending ownerId directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths }
+    project { id name emoji archived archivePending ownerId readOnlyMemberIds directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths }
     agents { ${compactAgentFields} }
     agent { ${compactAgentFields} reasoningLevel contextWindow contextTokens }
     messages { ${messageFields} }
     goal { id agentId objective origin status requestedStatus requestReason sourceInputIds revision continuations blockedAttempts blocker reason evidence createdAt updatedAt }
     agentInputs { id agentId projectId text mode status createdAt deliveredAt attachments { id name mimeType size path machineId } }
-    agentRunState { agentId phase error repositoryStep repositoryPercent repositoryDetail hostKey { host fingerprint publicKey repositorySourceId previousFingerprint } }
+    agentRunState { agentId phase error repositoryStep repositoryPercent repositoryDetail hostKey { host fingerprint publicKey ownerId repositorySourceId previousFingerprint } }
     questions { id title options mode status answer agentId }
     jobs { id command status error startedAt machineId agentId timeoutMs }
     modelDefaults { main { providerId modelId reasoningLevel } approver { providerId modelId reasoningLevel } }
