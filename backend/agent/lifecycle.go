@@ -297,6 +297,15 @@ func (engine *Engine) runAgent(ctx context.Context, agentID string, cancel conte
 
 	for {
 		processedRevision, runError := engine.loop(ctx, agentID)
+		if providers.IsCyberPolicyError(runError) {
+			resumed, handoverError := engine.recoverPolicyRejection(ctx, agentID)
+			if handoverError != nil {
+				runError = handoverError
+			} else if resumed {
+				continue
+			}
+		}
+
 		engine.configMu.Lock()
 
 		if runError == nil {
@@ -311,6 +320,12 @@ func (engine *Engine) runAgent(ctx context.Context, agentID string, cancel conte
 			engine.configMu.Unlock()
 			continue
 		}
+
+		// A policy rejection waits for a new instruction. One accepted during the
+		// failed run is delivered before the next run's first request, so that run
+		// continues new work instead of replaying the rejected request. Without
+		// such an instruction the rejection stays parked.
+		clarified := !providers.IsCyberPolicyError(runError) || engine.deliverableInput(agentID)
 
 		if runError == nil && ctx.Err() == nil {
 			if err := engine.setInputStatus(agentID, "active", "completed"); err != nil {
@@ -352,7 +367,7 @@ func (engine *Engine) runAgent(ctx context.Context, agentID string, cancel conte
 		restart := engine.inputRevisions[agentID] > processedRevision && !engine.stopRequested[agentID] && engine.ctx.Err() == nil
 		engine.mu.Unlock()
 
-		if finished && restart && !providers.IsCyberPolicyError(runError) {
+		if finished && restart && clarified {
 			var record domain.Agent
 			if engine.Store.Load("agent", agentID, &record) == nil {
 				_ = engine.resumeBlockedInputs(agentID)

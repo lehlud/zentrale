@@ -249,6 +249,12 @@ func (engine *Engine) deliverInputs(agentID string, allowQueued bool) (bool, err
 		return false, err
 	}
 
+	// A delivered instruction starts a new scope, so automatic policy recovery
+	// may try again even if an earlier task spent its handovers.
+	if err := engine.clearPolicyHandovers(agentID); err != nil {
+		return false, err
+	}
+
 	engine.invalidateProjectGrants(instructionScopeID(record))
 	engine.Emit("agent", agentID, record)
 
@@ -344,6 +350,24 @@ func (engine *Engine) persistFinalResponse(message domain.Message) error {
 	engine.Emit("input", message.AgentID, nil)
 
 	return nil
+}
+
+// deliverableInput reports an accepted instruction that the next run delivers
+// before its first request. It distinguishes a new clarification from a plain
+// replay of the request a provider just rejected.
+func (engine *Engine) deliverableInput(agentID string) bool {
+	inputs, err := engine.Store.AgentInputs(agentID)
+	if err != nil {
+		return false
+	}
+
+	for _, input := range inputs {
+		if input.Status == "pending" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (engine *Engine) CancelInput(agentID, id string) error {
@@ -473,11 +497,17 @@ func (engine *Engine) RunState(agentID string) domain.AgentRunState {
 }
 
 func (engine *Engine) awaitsPolicyClarification(agentID, status string) bool {
-	if status != "error" {
+	if status != "error" || !engine.policyRejected(agentID) {
 		return false
 	}
+
+	return engine.policyHandoverBudgetSpent(agentID)
+}
+
+// policyRejected recognizes a stored provider policy rejection, including
+// errors written before the dedicated run phase existed.
+func (engine *Engine) policyRejected(agentID string) bool {
 	state := engine.RunState(agentID)
-	// Recognize saved errors written before the dedicated run phase existed.
 	const legacyPrefix = "provider did not complete the response (cyber_policy"
 	return state.Phase == cyberPolicyPhase ||
 		strings.HasPrefix(state.Error, legacyPrefix+")") ||

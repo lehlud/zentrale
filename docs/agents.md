@@ -42,6 +42,19 @@ three attempts per fragment. Original history and the previous checkpoint stay
 intact until every fragment succeeds. Summary requests count toward usage without
 replacing the active conversation's token estimate.
 
+Providers can decline a request under their own cyber policy, including
+authorized work that merely looks like security research. Zentrale keeps the
+conversation state in that case. The auto-approver model then condenses the
+history into a handover — original task, user clarifications, verified results,
+open steps and the authorized scope — and the worker continues the same task from
+it in a new request. The provider checks that request again under its regular
+policy and may decline it again, so a handover never overrides the provider's
+decision and is limited to two attempts per user task. Afterwards the conversation
+waits for a new message that clarifies goal and scope; any new message starts a
+fresh budget. Choose a reviewer model from another provider when the worker's
+provider is likely to decline this kind of work. The inference diagnostics label
+these requests as `policy_handover`.
+
 ## Goals and review
 
 Each conversation has at most one unfinished goal. An agent can create it from

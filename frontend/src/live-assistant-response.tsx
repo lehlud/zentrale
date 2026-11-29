@@ -15,6 +15,8 @@ import { WorkingIndicator } from "./working-indicator";
 const phaseLabels: Record<string, string> = {
   accepted: "Nachricht übernommen …",
   goal_review: "Auto-Approver prüft den Zielabschluss …",
+  policy_handover:
+    "Anbieter hat die Anfrage abgelehnt; der Verlauf wird für einen neuen Anlauf verdichtet …",
   checking_ready: "Bestehende Umgebung wird geprüft …",
   ready: "Vorbereitete Umgebung ist bereit …",
   connecting: "Verbindung zur Maschine wird hergestellt …",

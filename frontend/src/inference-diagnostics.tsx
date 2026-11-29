@@ -30,6 +30,7 @@ export function InferenceDiagnostics({ agentId }: { agentId: string }) {
     approval: t("Freigabe"),
     goal_review: t("Zielprüfung"),
     summary: t("Zusammenfassung"),
+    policy_handover: t("Wiederanlauf nach Anbieterablehnung"),
     native_compaction: t("Kontextverdichtung"),
     humanizer: t("Text umformulieren"),
     side: t("Nebenfrage"),

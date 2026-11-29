@@ -13,19 +13,21 @@ import (
 
 const summaryAttempts = 3
 
-// Summarize sequential fragments cumulatively. Instructions and structured
-// calls can still exceed one summary request even after tool output is bounded.
-// Preserve the original persisted history until every fragment has succeeded.
+// transcriptSummary describes how a cumulative summary is requested: the trace
+// purpose, the cache key, the instructions and the output limit.
+type transcriptSummary struct {
+	purpose  string
+	cacheKey string
+	system   string
+	limit    int
+}
+
 func (engine *Engine) summarizeContext(
 	ctx context.Context,
 	agentRecord domain.Agent,
 	configuration inferenceConfig,
 	messages []domain.Message,
 ) (string, error) {
-	ctx = providers.WithResponsesTurn(ctx)
-	defer providers.CloseResponsesTurn(ctx)
-	remaining := compactionTranscript(agentRecord.Summary, messages)
-	summary := ""
 	summaryLimit := max(128, min(32000, configuration.Model.ContextWindow/2))
 	system := compactionInstructions + fmt.Sprintf(
 		"\nUpdate the cumulative summary using this fragment. Aim for at most %d UTF-8 bytes; the hard limit is %d bytes. "+
@@ -35,17 +37,41 @@ func (engine *Engine) summarizeContext(
 		summaryLimit/2, summaryLimit,
 	)
 
+	return engine.summarizeTranscript(
+		ctx, agentRecord, configuration,
+		compactionTranscript(agentRecord.Summary, messages),
+		transcriptSummary{
+			purpose:  "summary",
+			cacheKey: agentRecord.ID + "-compact",
+			system:   system,
+			limit:    summaryLimit,
+		},
+	)
+}
+
+// Summarize sequential fragments cumulatively. Instructions and structured
+// calls can still exceed one summary request even after tool output is bounded.
+// Preserve the original persisted history until every fragment has succeeded.
+func (engine *Engine) summarizeTranscript(
+	ctx context.Context,
+	agentRecord domain.Agent,
+	configuration inferenceConfig,
+	transcript string,
+	spec transcriptSummary,
+) (string, error) {
+	ctx = providers.WithResponsesTurn(ctx)
+	defer providers.CloseResponsesTurn(ctx)
+	remaining := transcript
+	summary := ""
+
 	for remaining != "" {
 		// ContextWindow is measured in tokens; fragment lengths are UTF-8 bytes.
 		// Reserve space for the cumulative summary, instructions and the response.
 		// Leave room for feedback if the model needs to repair its summary.
-		inputLimit := max(256, configuration.Model.ContextWindow*3-len(summary)-len(system)-1024)
+		inputLimit := max(256, configuration.Model.ContextWindow*3-len(summary)-len(spec.system)-1024)
 		fragment, rest := splitTranscript(remaining, inputLimit)
 
-		next, err := engine.summarizeFragment(
-			ctx, agentRecord, configuration,
-			system, summary, fragment, summaryLimit,
-		)
+		next, err := engine.summarizeFragment(ctx, agentRecord, configuration, spec, summary, fragment)
 		if err != nil {
 			return "", err
 		}
@@ -63,8 +89,8 @@ func (engine *Engine) summarizeFragment(
 	ctx context.Context,
 	agentRecord domain.Agent,
 	configuration inferenceConfig,
-	system, previous, fragment string,
-	limit int,
+	spec transcriptSummary,
+	previous, fragment string,
 ) (string, error) {
 	content := "Cumulative summary so far:\n" + previous +
 		"\nNext sequential transcript fragment (it may start or end within a record):\n" + fragment
@@ -86,17 +112,17 @@ func (engine *Engine) summarizeFragment(
 			Config:         configuration.Provider,
 			Model:          configuration.Model,
 			ReasoningLevel: reasoning,
-			System:         system,
+			System:         spec.system,
 			Messages:       []domain.Message{{Role: "user", Content: content + feedback}},
-			CacheKey:       agentRecord.ID + "-compact",
+			CacheKey:       spec.cacheKey,
 		}
 
-		result, err := engine.completeModel(ctx, agentRecord.ID, "summary", request)
+		result, err := engine.completeModel(ctx, agentRecord.ID, spec.purpose, request)
 		if err != nil {
 			return "", err
 		}
 
-		if err := engine.recordAuxiliaryUsage(agentRecord, configuration, result, request.Messages, estimatedPromptTokens(system, nil)); err != nil {
+		if err := engine.recordAuxiliaryUsage(agentRecord, configuration, result, request.Messages, estimatedPromptTokens(spec.system, nil)); err != nil {
 			return "", err
 		}
 
@@ -106,21 +132,21 @@ func (engine *Engine) summarizeFragment(
 			problem = "the model returned tool calls instead of a summary"
 		case text == "":
 			problem = "the model returned an empty summary"
-		case len(text) > limit:
-			problem = fmt.Sprintf("the summary contains %d UTF-8 bytes (limit %d)", len(text), limit)
+		case len(text) > spec.limit:
+			problem = fmt.Sprintf("the summary contains %d UTF-8 bytes (limit %d)", len(text), spec.limit)
 		default:
 			return text, nil
 		}
 
 		slog.Warn("invalid context summary", "agent", agentRecord.ID,
 			"attempt", attempt+1, "max_attempts", summaryAttempts,
-			"bytes", len(text), "limit_bytes", limit, "reason", problem)
+			"bytes", len(text), "limit_bytes", spec.limit, "reason", problem)
 
 		feedback = fmt.Sprintf(
 			"\n\nHarness validation: %s. Regenerate the summary from the same original data above. "+
 				"Return only a nonempty summary of at most %d UTF-8 bytes. "+
 				"Consolidate repeated details; preserve instructions, decisions, denials and pending work. Do not call tools.",
-			problem, max(64, limit/(2<<attempt)),
+			problem, max(64, spec.limit/(2<<attempt)),
 		)
 	}
 

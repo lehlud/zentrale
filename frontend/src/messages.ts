@@ -240,6 +240,9 @@ export const english: Record<string, string> = {
   "Abschluss wird geprüft": "Completion under review",
   "Auto-Approver prüft den Zielabschluss …":
     "Auto-approver is reviewing goal completion …",
+  "Anbieter hat die Anfrage abgelehnt; der Verlauf wird für einen neuen Anlauf verdichtet …":
+    "The provider declined the request; condensing the conversation for a new attempt …",
+  "Wiederanlauf nach Anbieterablehnung": "Recovery after a provider rejection",
   "Geprüfte Belege": "Verified evidence",
   "Ziel pausieren": "Pause goal",
   "Ziel fortsetzen": "Resume goal",

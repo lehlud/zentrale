@@ -79,9 +79,16 @@ func TestInputReceiptPrecedesPreparationAndSurvivesRequestCancellation(t *testin
 }
 
 func TestCyberPolicyBlockRetainsWorkAcrossRestart(t *testing.T) {
-	started, reject := make(chan struct{}), make(chan struct{})
-	engine, record := restartTestEngine(t, providerFunction(func(ctx context.Context, _ providers.Request) (providers.Result, error) {
-		close(started)
+	started, reject := make(chan struct{}, 1), make(chan struct{})
+	engine, record := restartTestEngine(t, providerFunction(func(ctx context.Context, request providers.Request) (providers.Result, error) {
+		if request.System == policyHandoverInstructions {
+			return providers.Result{Text: "Policy handover: inspect the documented settings", UsageKnown: true}, nil
+		}
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+
 		select {
 		case <-reject:
 			return providers.Result{}, &providers.ResponseError{Code: "cyber_policy"}
@@ -99,6 +106,11 @@ func TestCyberPolicyBlockRetainsWorkAcrossRestart(t *testing.T) {
 	close(reject)
 	if final := waitForRestartAgent(t, engine, record.ID); final.Status != "error" || engine.RunState(record.ID).Phase != cyberPolicyPhase {
 		t.Fatal(final, engine.RunState(record.ID))
+	}
+	// Recovery was attempted automatically before the restart and spent its
+	// budget, so a restart alone must not replay the rejected request.
+	if !engine.policyHandoverBudgetSpent(record.ID) {
+		t.Fatal("automatic recovery did not use its handover budget")
 	}
 	engine.Close()
 
