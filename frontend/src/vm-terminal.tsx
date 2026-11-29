@@ -13,6 +13,7 @@ import {
   terminalConnectionError,
   terminalHeartbeatInterval,
 } from "./terminal-connection";
+import { loadTerminalCore } from "./terminal-core";
 import {
   isTerminalStartupPhase,
   terminalStartupLabels,
@@ -82,6 +83,8 @@ export default function VMTerminal({
   const [exitCode, setExitCode] = useState<number>();
   const [checkingRepository, setCheckingRepository] = useState(false);
 
+  useEffect(() => api.suspendConversation(projectId), [api, projectId]);
+
   useEffect(() => {
     host.current?.classList.toggle("theme-light", theme === "light");
     host.current
@@ -102,6 +105,7 @@ export default function VMTerminal({
     const input = new TerminalInputQueue();
     const diagnosis = new AbortController();
     let socket: WebSocket | undefined;
+    let terminal: WTerm | undefined;
     let resizeFrame = 0;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -191,27 +195,17 @@ export default function VMTerminal({
       }
     };
     const sendResize = () => {
-      if (!ready || disposed) return;
+      if (!ready || disposed || !terminal) return;
       send({
         type: "resize",
         cols: Math.min(500, Math.max(2, terminal.cols)),
         rows: Math.min(300, Math.max(2, terminal.rows)),
       });
     };
-    const terminal = new WTerm(element, {
-      autoResize: true,
-      scrollbackLines: 2000,
-      webmcp: false,
-      onData: (data) => sendBytes(encoder.encode(data)),
-      onBinary: sendBytes,
-      onResize: () => {
-        cancelAnimationFrame(resizeFrame);
-        resizeFrame = requestAnimationFrame(sendResize);
-      },
-    });
     const connect = () => {
-      if (disposed || finished) return;
-      const url = terminalURL(projectId, agentId, terminal.cols, terminal.rows);
+      const screen = terminal;
+      if (disposed || finished || !screen) return;
+      const url = terminalURL(projectId, agentId, screen.cols, screen.rows);
       url.searchParams.set("session", sessionId);
       url.searchParams.set("cursor", String(cursor));
       const current = new WebSocket(url);
@@ -229,7 +223,7 @@ export default function VMTerminal({
         if (disposed || finished || current !== socket) return;
         if (event.data instanceof ArrayBuffer) {
           cursor += event.data.byteLength;
-          terminal.write(new Uint8Array(event.data));
+          screen.write(new Uint8Array(event.data));
           return;
         }
         try {
@@ -250,9 +244,9 @@ export default function VMTerminal({
             setState("ready");
             input.resume();
             sendPending();
-            terminal.fit();
+            screen.fit();
             sendResize();
-            terminal.focus();
+            screen.focus();
           } else if (
             message.type === "status" &&
             !ready &&
@@ -304,17 +298,30 @@ export default function VMTerminal({
     setStartupPhase("starting");
     setError("");
     setExitCode(undefined);
-    void terminal
-      .init()
-      .then(() => {
-        if (disposed) return;
+    void (async () => {
+      const core = await loadTerminalCore();
+      if (disposed) return;
+      terminal = new WTerm(element, {
+        core,
+        autoResize: true,
+        scrollbackLines: 2000,
+        webmcp: false,
+        onData: (data) => sendBytes(encoder.encode(data)),
+        onBinary: sendBytes,
+        onResize: () => {
+          cancelAnimationFrame(resizeFrame);
+          resizeFrame = requestAnimationFrame(sendResize);
+        },
+      });
+      await terminal.init();
+      if (!disposed) {
         element
           .querySelector("textarea")
           ?.setAttribute("aria-label", inputLabel.current);
         terminal.fit();
         connect();
-      })
-      .catch(() => fail("Terminal konnte nicht initialisiert werden."));
+      }
+    })().catch(() => fail("Terminal konnte nicht initialisiert werden."));
     return () => {
       disposed = true;
       diagnosis.abort();
@@ -333,7 +340,7 @@ export default function VMTerminal({
         socket.onclose = null;
         socket.close();
       }
-      terminal.destroy();
+      terminal?.destroy();
     };
   }, [api, projectId, agentId, attempt]);
 

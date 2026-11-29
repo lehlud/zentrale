@@ -1617,6 +1617,10 @@ Object.assign(english, {
   "Gefundene Werkzeuge": "Discovered tools",
   "Terminal in der VM öffnen": "Open terminal in VM",
   "Terminal wird geladen …": "Loading terminal …",
+  "Terminal konnte nicht geladen werden.": "Could not load the terminal.",
+  "Seite neu laden": "Reload page",
+  "Ein Teil der Anwendung konnte nicht geladen werden.":
+    "Part of the app could not be loaded.",
   "VM-Terminal": "VM terminal",
   Verbunden: "Connected",
   "Verbindung fehlgeschlagen": "Connection failed",

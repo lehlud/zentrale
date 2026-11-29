@@ -235,10 +235,11 @@ func (server *Server) Handler() (*echo.Echo, error) {
 			return echo.ErrNotFound
 		}
 
+		index := filepath.Join(root, "index.html")
 		pwaEntry := requestPath == "/manifest.webmanifest" || requestPath == "/pwa-sw.js"
 		if stat, err := os.Stat(params); err == nil && !stat.IsDir() {
 			headers := requestContext.Response().Header()
-			if pwaEntry {
+			if pwaEntry || params == index {
 				headers.Set("Cache-Control", "no-cache")
 			}
 
@@ -260,12 +261,13 @@ func (server *Server) Handler() (*echo.Echo, error) {
 			return server.startOIDC(requestContext)
 		}
 
+		requestContext.Response().Header().Set("Cache-Control", "no-cache")
 		requestContext.Response().Header().Set(
 			"Content-Security-Policy",
 			"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
 		)
 
-		return requestContext.File(filepath.Join(root, "index.html"))
+		return requestContext.File(index)
 	})
 
 	return e, nil

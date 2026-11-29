@@ -12,6 +12,7 @@ export function Notifications() {
   useEffect(() => {
     let networkToast: string | undefined;
     let successToast: string | undefined;
+    let assetToast: string | undefined;
     let wasInterrupted = false;
 
     const updateConnection = () => {
@@ -72,12 +73,27 @@ export function Notifications() {
     };
     const offline = () => api.connection.reportFailure();
     const online = () => void api.connection.retry();
+    const announceAssetFailure = () => {
+      if (assetToast) return;
+      assetToast = queue.add(
+        {
+          title: t("Ein Teil der Anwendung konnte nicht geladen werden."),
+          variant: "warning",
+          actionProps: {
+            children: t("Seite neu laden"),
+            onPress: () => location.reload(),
+          },
+        },
+        { timeout: 0 },
+      );
+    };
     const unsubscribe = api.connection.subscribe(updateConnection);
     api.connection.resume();
     updateConnection();
     window.addEventListener("offline", offline);
     window.addEventListener("online", online);
     window.addEventListener("zentrale:notice", announceSuccess);
+    window.addEventListener("zentrale:asset-load-error", announceAssetFailure);
 
     return () => {
       unsubscribe();
@@ -86,6 +102,10 @@ export function Notifications() {
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", online);
       window.removeEventListener("zentrale:notice", announceSuccess);
+      window.removeEventListener(
+        "zentrale:asset-load-error",
+        announceAssetFailure,
+      );
     };
     // Rebuild visible messages when the user changes language.
   }, [api, locale, queue]);

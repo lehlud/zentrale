@@ -2,6 +2,7 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { bootstrapData, isTranscriptQuery } from "./fixtures/bootstrap-data";
 import { Buffer } from "node:buffer";
 import { installPushFixture } from "./fixtures/push-fixture";
+import { loadTerminalCore } from "../src/terminal-core";
 
 import {
   agent,
@@ -23,6 +24,30 @@ function terminalInput(socket: WebSocketRoute, data: string | Buffer) {
     );
   return undefined;
 }
+
+test("resized scrollback reads blank cells outside the stored line", async () => {
+  const core = await loadTerminalCore();
+  core.init(80, 5);
+  core.writeString("before\r\n\r\n".repeat(12));
+  core.resize(96, 5);
+
+  const rows = Array.from({ length: core.getScrollbackCount() }, (_, n) => n);
+  const blank = rows.find((row) => core.getScrollbackLineLen(row) === 0);
+  const short = rows.find((row) => core.getScrollbackLineLen(row) === 6);
+  expect(blank).toBeDefined();
+  expect(short).toBeDefined();
+  expect(core.getScrollbackCell(short!, 0).char).toBe("b".codePointAt(0));
+  for (const row of [blank!, short!]) {
+    expect(core.getScrollbackCell(row, 95)).toEqual({
+      char: 32,
+      fg: 256,
+      bg: 256,
+      flags: 0,
+      width: 1,
+    });
+  }
+  expect(core.getScrollbackCell(blank!, 0).char).toBe(32);
+});
 
 test("wterm stays responsive while hidden conversation pushes are suspended and resumes on close", async ({
   page,

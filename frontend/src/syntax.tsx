@@ -9,17 +9,28 @@ export type DiffSourceLine = {
   newLine?: number;
 };
 
-const HighlightedSource = lazy(() =>
-  import("./syntax-highlight").then((module) => ({
-    default: module.HighlightedSource,
-  })),
-);
+function loadHighlighter() {
+  return import("./syntax-highlight").catch(() => {
+    window.dispatchEvent(new Event("zentrale:asset-load-error"));
+    return null;
+  });
+}
 
-const HighlightedDiff = lazy(() =>
-  import("./syntax-highlight").then((module) => ({
-    default: module.HighlightedDiff,
-  })),
-);
+const HighlightedSource = lazy(async () => ({
+  default: (await loadHighlighter())?.HighlightedSource ?? PlainSource,
+}));
+
+const HighlightedDiff = lazy(async () => ({
+  default: (await loadHighlighter())?.HighlightedDiff ?? PlainDiff,
+}));
+
+function PlainSource({ text }: { text: string }) {
+  return text;
+}
+
+function PlainDiff({ children }: { children: () => ReactNode }) {
+  return children();
+}
 
 export function SyntaxTokens({ tokens }: { tokens: SyntaxToken[] }) {
   return tokens.map((token, index) =>

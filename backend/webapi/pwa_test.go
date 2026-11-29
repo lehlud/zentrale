@@ -53,7 +53,14 @@ func TestPWAEntryFilesAreServedWithoutSPAFallback(t *testing.T) {
 	if missing := get("/icons/missing.png"); missing.Code != http.StatusNotFound {
 		t.Fatalf("missing icon returned status %d", missing.Code)
 	}
-	if index := get("/"); index.Code != http.StatusOK || index.Body.String() != "<title>Zentrale</title>" {
-		t.Fatalf("app shell not served: HTTP %d, %q", index.Code, index.Body.String())
+	for _, path := range []string{"/", "/index.html", "/projects/example"} {
+		index := get(path)
+		if index.Code != http.StatusOK || index.Body.String() != "<title>Zentrale</title>" ||
+			index.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s app shell: HTTP %d, headers %v, body %q", path, index.Code, index.Header(), index.Body.String())
+		}
+	}
+	if missing := get("/assets/missing.js"); missing.Code != http.StatusNotFound {
+		t.Fatalf("missing module returned status %d", missing.Code)
 	}
 }

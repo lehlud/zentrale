@@ -128,6 +128,41 @@ async function fixture(
   };
 }
 
+test("missing terminal and highlighter chunks leave the conversation usable", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  await page.route(
+    /\/assets\/(syntax-highlight|vm-terminal)-[^/]+\.js$/,
+    (route) => route.fulfill({ status: 404 }),
+  );
+  await fixture(page, [
+    message("code", "assistant", "Ausgabe:\n\n```python\nprint(42)\n```", 1),
+  ]);
+  await expect(
+    page.getByText("Ein Teil der Anwendung konnte nicht geladen werden."),
+  ).toBeVisible();
+  await expect(page.locator("pre").getByText("print(42)")).toBeVisible();
+  await expect(page.locator(".syntax-highlight")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Terminal in der VM öffnen", exact: true })
+    .click();
+  const unavailable = page.getByRole("alert").filter({
+    hasText: "Terminal konnte nicht geladen werden.",
+  });
+  await expect(
+    unavailable.getByRole("button", { name: "Seite neu laden" }),
+  ).toBeVisible();
+  await unavailable
+    .getByRole("button", { name: "Schließen", exact: true })
+    .click();
+  await expect(unavailable).toHaveCount(0);
+  await expect(page.locator("pre").getByText("print(42)")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("completed goals stay between their historical messages after new output and reload", async ({
   page,
 }) => {
