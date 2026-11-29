@@ -130,7 +130,9 @@ class GuestKernelTests(unittest.TestCase):
                 "boot/vmlinuz-virt": b"kernel image",
                 "boot/config-virt": b"CONFIG_NAMESPACES=y\n",
                 "lib/modules/6.12.1-virt/modules.dep": b"",
+                "lib/modules/6.12.1-virt/modules.dep.bin": b"index",
                 "lib/modules/6.12.1-virt/kernel/fs/9p.ko": b"module",
+                "lib/modules/6.12.1-virt/kernel/drivers/net/tun.ko": b"tun",
             }.items():
                 member = tarfile.TarInfo(name)
                 member.size = len(data)
@@ -216,6 +218,15 @@ class GuestKernelTests(unittest.TestCase):
             download.assert_called_once_with(self.artifact, limit=64 * 1024 * 1024)
             modules.assert_called_once()
             self.assertEqual(modules.call_args.args[1], self.artifact["version"])
+
+            root = kernel.parent.parent
+            for name in ("kernel/drivers/net/tun.ko", "modules.dep.bin"):
+                damaged = root / "lib/modules/6.12.1-virt" / name
+                damaged.unlink()
+                self.assertEqual(runner.install_kernel(self.cache, self.artifact), kernel)
+                self.assertTrue(damaged.is_file())
+            self.assertEqual(download.call_count, 3)
+            self.assertEqual(modules.call_count, 3)
 
         root = kernel.parent.parent
         self.assertEqual(kernel.read_bytes(), b"kernel image")

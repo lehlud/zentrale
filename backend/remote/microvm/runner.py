@@ -559,14 +559,11 @@ def install_kernel(cache, artifact):
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+", version) or version in (".", ".."):
         raise RuntimeError("invalid managed guest kernel version")
     digest = hashlib.sha256(json.dumps(artifact, sort_keys=True).encode()).hexdigest()
-    destination = cache / ("kernel-" + version + "-" + digest[:12] + "-v1")
+    destination = cache / ("kernel-" + version + "-" + digest[:12] + "-v2")
     kernel = destination / "boot" / ("vmlinuz-" + version)
-    marker = destination / "installed.json"
-    installed = {"artifact": artifact, "layout": "uncompressed-modules-v1"}
-    if (
-        marker.is_file()
-        and kernel.is_file()
-        and json.loads(marker.read_text()) == installed
+    installed = {"artifact": artifact}
+    if (destination / "lib/modules" / version).is_dir() and installation_matches(
+        destination, installed
     ):
         return kernel
 
@@ -634,23 +631,22 @@ def install_kernel(cache, artifact):
             )
         check_guest_kernel_modules(staging, version)
 
-        (staging / "installed.json").write_text(json.dumps(installed), encoding="utf-8")
+        record_installation(staging, installed)
         if destination.exists():
             shutil.rmtree(destination)
         os.rename(staging, destination)
     return kernel
 
 
-def runtime_cache_matches(destination, identity):
+def installation_matches(destination, identity):
     # The marker can outlive package files in the temporary cache.
     try:
-        installed = json.loads((destination / "installed.json").read_text(encoding="utf-8"))
+        installed = json.loads((destination / "installed.json").read_bytes())
         files = installed.pop("files")
-        if installed != identity or not RUNTIME_REQUIRED_FILES.issubset(files):
+        if installed != identity or not files:
             return False
         for name, size in files.items():
-            candidate = destination / name
-            metadata = candidate.lstat()
+            metadata = (destination / name).lstat()
             if metadata.st_size != size or not stat.S_ISREG(metadata.st_mode):
                 return False
         return True
@@ -658,15 +654,23 @@ def runtime_cache_matches(destination, identity):
         return False
 
 
+def record_installation(staging, identity):
+    files = {
+        str(path.relative_to(staging)): path.stat().st_size
+        for path in staging.rglob("*")
+        if path.is_file()
+    }
+    atomic_json(staging / "installed.json", dict(identity, files=files))
+
+
 def install_runtime(cache, release):
     identity = {key: release[key] for key in ("version", "runtime", "busybox")}
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
     destination = cache / (release["version"] + "-" + digest)
-    if runtime_cache_matches(destination, identity):
+    if installation_matches(destination, identity):
         return destination
     with tempfile.TemporaryDirectory(prefix="install-", dir=cache) as temporary:
         staging = Path(temporary)
-        files = {}
         with zipfile.ZipFile(io.BytesIO(download(release["runtime"]))) as wheel:
             if sum(member.file_size for member in wheel.infolist()) > 32 * 1024 * 1024:
                 raise RuntimeError(
@@ -684,7 +688,6 @@ def install_runtime(cache, release):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(wheel.read(member))
                     target.chmod((member.external_attr >> 16) & 0o777 or 0o600)
-                    files[member.filename] = member.file_size
         with tarfile.open(
             fileobj=io.BytesIO(download(release["busybox"])), mode="r:gz"
         ) as package:
@@ -694,13 +697,10 @@ def install_runtime(cache, release):
             busybox = staging / "busybox"
             busybox.write_bytes(package.extractfile(member).read())
             busybox.chmod(0o700)
-            files["busybox"] = member.size
 
-        if not RUNTIME_REQUIRED_FILES.issubset(files):
+        if not all((staging / name).is_file() for name in RUNTIME_REQUIRED_FILES):
             raise RuntimeError("MicroVM runtime archive is missing required files")
-        (staging / "installed.json").write_text(
-            json.dumps(dict(identity, files=files)), encoding="utf-8"
-        )
+        record_installation(staging, identity)
         if destination.exists():
             shutil.rmtree(destination)
         os.rename(staging, destination)
