@@ -131,19 +131,21 @@ async function commandFixture(page: Page) {
   };
 }
 
-test("the unchanged textarea has no side tools or send/stop button", async ({
+test("the compact project composer sends by button or keyboard", async ({
   page,
 }) => {
   const { composer, submissions } = await commandFixture(page);
-  await expect(composer).toHaveAttribute("rows", "2");
+  await expect(composer).toHaveAttribute("rows", "1");
   await expect(composer).toHaveAttribute(
     "placeholder",
-    "Was soll der Agent erledigen?",
+    "Schreib eine Nachricht …",
   );
   const form = composer.locator("xpath=ancestor::form");
+  const send = form.getByRole("button", { name: "Nachricht senden" });
+  await expect(send).toBeDisabled();
   await expect(
     form.getByRole("button", {
-      name: /Nebenfrage|Teamwork|Agent stoppen|Instruktion senden|Starten/,
+      name: /Nebenfrage|Teamwork|Agent stoppen|Starten/,
     }),
   ).toHaveCount(0);
 
@@ -154,6 +156,14 @@ test("the unchanged textarea has no side tools or send/stop button", async ({
   await composer.press("Enter");
   await expect.poll(() => submissions.length).toBe(1);
   expect(submissions[0].text).toBe("Eine normale Aufgabe\n");
+
+  await composer.fill("Eine weitere Aufgabe");
+  await send.click();
+  await expect.poll(() => submissions.length).toBe(2);
+  expect(submissions[1]).toMatchObject({
+    text: "Eine weitere Aufgabe",
+    mode: "steer",
+  });
 });
 
 test("native HeroUI suggestions support filtering, arrows and lifecycle commands", async ({
@@ -359,7 +369,7 @@ test("a failed lifecycle command retains its draft and can be retried", async ({
   await expect(composer).toHaveValue("");
 });
 
-test("the English command menu fits above the unchanged mobile composer", async ({
+test("the English command menu fits above the compact mobile composer", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });

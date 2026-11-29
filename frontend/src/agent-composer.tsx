@@ -2,14 +2,13 @@ import { Button } from "@heroui/react";
 import { memo, useEffect, useRef, useState, type Ref } from "react";
 import { useAPI } from "./api";
 import { useDraft } from "./drafts";
-import type { Agent, AgentInput, SandboxStatus } from "./generated";
+import type { Agent, AgentInput } from "./generated";
 import type { ModelSelection } from "./model-selection";
 import { useI18n } from "./preferences";
 import { Failure, useAction } from "./ui";
 import { AgentInbox } from "./agent-inbox";
 import { ChatInput } from "./chat-input";
 import { ContextWindow } from "./context-window";
-import { SandboxBadge } from "./sandbox-badge";
 import { Icon } from "./icons";
 import { useComposerAttachments } from "./composer-attachments";
 import { SideConversation } from "./side-conversation";
@@ -27,8 +26,6 @@ export const AgentComposer = memo(function AgentComposer({
   composerRef,
   autoFocus,
   draftContextWindow,
-  sandboxStatus,
-  sandboxMode,
   shortChat = false,
   initialChatModel,
   onShortChatStarted,
@@ -41,8 +38,6 @@ export const AgentComposer = memo(function AgentComposer({
   composerRef?: Ref<HTMLFormElement>;
   autoFocus: boolean;
   draftContextWindow?: number | null;
-  sandboxStatus?: SandboxStatus;
-  sandboxMode?: string;
   shortChat?: boolean;
   initialChatModel?: ModelSelection;
   onShortChatStarted?: (id: string) => void;
@@ -151,6 +146,46 @@ export const AgentComposer = memo(function AgentComposer({
     }
   };
 
+  const renderInput = (commandsOpen = false) => (
+    <ChatInput
+      value={prompt}
+      onChange={setPrompt}
+      autoFocus={autoFocus}
+      compact
+      isDisabled={attachments.uploading || (shortChat && action.busy)}
+      isReadOnly={!shortChat && action.busy}
+      label={t(shortChat ? "Nachricht" : "Aufgabe oder neue Instruktion")}
+      placeholder={t("Schreib eine Nachricht …")}
+      onPaste={attachments.paste}
+      onKeyDown={(event) => {
+        if (
+          event.nativeEvent.isComposing ||
+          (commandsOpen &&
+            ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(
+              event.key,
+            ))
+        )
+          return;
+
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          if (hasMessage) void send();
+        } else if (
+          !shortChat &&
+          event.key === "Tab" &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          hasMessage
+        ) {
+          event.preventDefault();
+          void send("queue");
+        }
+      }}
+    />
+  );
+
   return (
     <>
       <form
@@ -165,7 +200,7 @@ export const AgentComposer = memo(function AgentComposer({
           void send();
         }}
       >
-        <div className={shortChat ? "relative mx-auto max-w-5xl" : "relative"}>
+        <div className="relative mx-auto max-w-5xl">
           <Failure message={action.error} />
           <Failure message={t(attachments.error)} />
           {attachments.dragging && (
@@ -282,77 +317,14 @@ export const AgentComposer = memo(function AgentComposer({
               <Icon name="attachment" />
             </Button>
             {shortChat ? (
-              <ChatInput
-                value={prompt}
-                onChange={setPrompt}
-                autoFocus={autoFocus}
-                compact
-                isDisabled={attachments.uploading || action.busy}
-                label={t("Nachricht")}
-                placeholder={t("Schreib eine Nachricht …")}
-                onPaste={attachments.paste}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    if (hasMessage) void send();
-                  }
-                }}
-              />
+              renderInput()
             ) : (
               <ComposerCommandMenu
                 value={prompt}
                 onChange={setPrompt}
                 onCommand={(name) => void send("steer", `/${name}`)}
               >
-                {(commandsOpen) => (
-                  <ChatInput
-                    value={prompt}
-                    onChange={setPrompt}
-                    autoFocus={autoFocus}
-                    isDisabled={attachments.uploading}
-                    isReadOnly={action.busy}
-                    label={t("Aufgabe oder neue Instruktion")}
-                    placeholder={t("Was soll der Agent erledigen?")}
-                    onPaste={attachments.paste}
-                    onKeyDown={(event) => {
-                      if (
-                        commandsOpen &&
-                        [
-                          "ArrowDown",
-                          "ArrowUp",
-                          "Enter",
-                          "Tab",
-                          "Escape",
-                        ].includes(event.key)
-                      )
-                        return;
-
-                      if (
-                        event.key === "Tab" &&
-                        !event.shiftKey &&
-                        !event.ctrlKey &&
-                        !event.metaKey &&
-                        !event.altKey &&
-                        !event.nativeEvent.isComposing &&
-                        hasMessage
-                      ) {
-                        event.preventDefault();
-                        send("queue");
-                      } else if (
-                        event.key === "Enter" &&
-                        !event.shiftKey &&
-                        !event.nativeEvent.isComposing
-                      ) {
-                        event.preventDefault();
-                        if (hasMessage) void send();
-                      }
-                    }}
-                  />
-                )}
+                {renderInput}
               </ComposerCommandMenu>
             )}
             <ContextWindow
@@ -360,32 +332,17 @@ export const AgentComposer = memo(function AgentComposer({
               tokens={current?.contextTokens}
               limit={current?.contextWindow ?? draftContextWindow}
             />
-            {shortChat && (
-              <Button
-                isIconOnly
-                type="submit"
-                aria-label={t("Nachricht senden")}
-                isDisabled={!hasMessage || attachments.uploading}
-                isPending={action.busy}
-                className="min-h-11 min-w-11 shrink-0 rounded-xl"
-              >
-                <Icon name="send" />
-              </Button>
-            )}
+            <Button
+              isIconOnly
+              type="submit"
+              aria-label={t("Nachricht senden")}
+              isDisabled={!hasMessage || attachments.uploading}
+              isPending={action.busy}
+              className="min-h-11 min-w-11 shrink-0 rounded-xl"
+            >
+              <Icon name="send" />
+            </Button>
           </div>
-          {!shortChat && current?.machineId && (
-            <div className="mt-1.5 flex justify-center px-2">
-              <SandboxBadge
-                compact
-                mode={sandboxMode ?? sandboxStatus?.mode ?? "unknown"}
-                status={
-                  sandboxStatus?.machineId === current.machineId
-                    ? sandboxStatus
-                    : undefined
-                }
-              />
-            </div>
-          )}
         </div>
       </form>
       {!shortChat && sideQuestion !== null && (

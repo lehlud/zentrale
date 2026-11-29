@@ -540,6 +540,7 @@ export const english: Record<string, string> = {
   "Die Daten werden aktualisiert. Fehlgeschlagene Aktionen bei Bedarf erneut ausführen.":
     "Your data is being refreshed. Retry failed actions if needed.",
   "Warten auf Verbindung …": "Waiting for connection …",
+  "Schreib eine Nachricht …": "Write a message …",
   Schließen: "Close",
   "SSH-Port": "SSH port",
   "Preis unbekannt": "Price unknown",
@@ -691,7 +692,6 @@ export const english: Record<string, string> = {
   Verwerfen: "Dismiss",
   Verzeichnisname: "Directory name",
   Vorherige: "Previous",
-  "Was soll der Agent erledigen?": "What should the agent do?",
   Weitere: "More",
   Werkzeug: "Tool",
   "Werkzeugaufrufe / Reasoning": "Tool calls / reasoning",

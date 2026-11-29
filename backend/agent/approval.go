@@ -84,23 +84,14 @@ func (engine *Engine) approve(
 	}
 	defer release()
 	stopWaiting()
-	ctx = providers.WithResponsesTurn(ctx)
-	defer providers.CloseResponsesTurn(ctx)
 	ctx, cancel := context.WithTimeout(ctx, approvalTimeout)
 	phaseContext = ctx
 	defer cancel()
+	var inference reviewInference
+	defer inference.close()
 	phase = "review preparation"
 	scope := instructionScopeID(agentRecord)
 	revision := engine.instructionRevision(scope)
-
-	// A queued review may outlive a change to the conversation's reviewer.
-	if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
-		return false, err
-	}
-	configuration, err := engine.inferenceConfiguration(ctx, approver)
-	if err != nil {
-		return false, err
-	}
 
 	reviewContext, err := engine.approvalContext(agentRecord, request)
 	if err != nil {
@@ -116,7 +107,7 @@ func (engine *Engine) approve(
 	}
 	defer engine.finishAgent(approver.ID, nil)
 
-	for range maximumInspectionTurns {
+	for inspections := 0; inspections < maximumInspectionTurns; {
 		phase = "review preparation"
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -124,10 +115,17 @@ func (engine *Engine) approve(
 		if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
 			return false, err
 		}
+		roundContext, configuration, err := inference.prepare(ctx, engine, approver)
+		if err != nil {
+			return false, err
+		}
 
 		system := approverInstructions
 		tools := []providers.Tool{inspectTool()}
-		approver, messages, err := engine.prepareContext(ctx, approver, configuration, false, estimatedPromptTokens(system, tools))
+		approver, messages, err := engine.prepareContext(roundContext, approver, configuration, false, estimatedPromptTokens(system, tools))
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return false, err
 		}
@@ -146,7 +144,7 @@ func (engine *Engine) approve(
 				"required": []string{"allowed", "reason", "blanket"}}
 		}
 		phase = "review model"
-		result, err := engine.completeModel(ctx, approver.ID, "approval", providers.Request{
+		result, err := engine.completeModel(roundContext, approver.ID, "approval", providers.Request{
 			Config:         configuration.Provider,
 			ReasoningLevel: configuration.ReasoningLevel,
 			Model:          configuration.Model,
@@ -156,6 +154,9 @@ func (engine *Engine) approve(
 			CacheKey:       approver.ID,
 			OutputSchema:   outputSchema,
 		})
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return false, err
 		}
@@ -183,6 +184,7 @@ func (engine *Engine) approve(
 		if err := engine.inspectForApprover(ctx, agentRecord, approver, result.Calls); err != nil {
 			return false, err
 		}
+		inspections++
 	}
 
 	return false, errors.New("auto-approver inspection limit reached; action denied")

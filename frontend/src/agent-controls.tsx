@@ -53,6 +53,9 @@ export function AgentControls({
   const hasRepository = Boolean(
     project.repositorySshUrl || project.repositoryId,
   );
+  const modelLabel = current?.modelId
+    ? [current.modelId, current.reasoningLevel].filter(Boolean).join(" · ")
+    : "";
 
   return (
     <div
@@ -214,6 +217,15 @@ export function AgentControls({
           </Button>
         </div>
       </div>
+      {modelLabel && (
+        <p
+          className={`truncate pr-2 text-xs text-muted ${sidebar?.compact ? "pl-15" : "pl-2"}`}
+          title={modelLabel}
+        >
+          <span className="sr-only">{t("Modell")} </span>
+          <span>{modelLabel}</span>
+        </p>
+      )}
       {current && (
         <span role="status" className="sr-only">
           {t(statusLabels[current.status] ?? current.status)}

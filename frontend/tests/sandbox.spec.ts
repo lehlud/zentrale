@@ -28,7 +28,7 @@ for (const variant of [
     theme: "dark",
   },
 ]) {
-  test(`resolved automatic sandbox on machines and agents: ${variant.name}`, async ({
+  test(`resolved automatic sandbox is shown in machine settings: ${variant.name}`, async ({
     page,
   }) => {
     await page.setViewportSize(variant);
@@ -128,7 +128,28 @@ for (const variant of [
             : `/#/projects/${project.id}?agent=${agent.id}`,
         );
 
-        await expect(badge(label)).toBeVisible();
+        if (view === "machines") await expect(badge(label)).toBeVisible();
+        else {
+          await expect(
+            page.getByRole("textbox", {
+              name: english
+                ? "Task or new instruction"
+                : "Aufgabe oder neue Instruktion",
+            }),
+          ).toBeVisible();
+          await expect(badge(label)).toHaveCount(0);
+          const model = page
+            .getByRole("group", {
+              name: english ? "Agent controls" : "Agentensteuerung",
+            })
+            .getByTitle(agent.modelId, { exact: true });
+          await expect(model).toBeVisible();
+          expect(
+            await model.evaluate(
+              (element) => element.scrollWidth <= element.clientWidth,
+            ),
+          ).toBe(true);
+        }
 
         if (view === "machines" && level === "error")
           await expect(page.getByRole("main").getByRole("alert")).toContainText(

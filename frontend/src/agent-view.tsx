@@ -6,7 +6,7 @@ import { AgentQuestion } from "./agent-question";
 import { ModelResponse } from "./model-response";
 import { ActivityOutput } from "./activity-details";
 import { shortChatTranscriptQuery, type Transcript } from "./agent-transcript";
-import type { Agent, Project, SandboxStatus } from "./generated";
+import type { Agent, Project } from "./generated";
 import { useMemo } from "react";
 import { useTranscriptHistory } from "./transcript-history";
 import { HostKeyTrust } from "./ssh-trust";
@@ -40,8 +40,6 @@ export function AgentView({
   onProjectDialog,
   agents,
   onSelect,
-  sandboxStatus,
-  sandboxMode,
   focusAgentSwitcher,
   onAgentSwitcherFocus,
   initialTranscript,
@@ -53,8 +51,6 @@ export function AgentView({
   onProjectDialog?: (view: string) => void;
   agents?: Agent[];
   onSelect?: (id: string) => void;
-  sandboxStatus?: SandboxStatus;
-  sandboxMode?: string;
   focusAgentSwitcher?: boolean;
   onAgentSwitcherFocus?: () => void;
   initialTranscript?: Transcript;
@@ -389,8 +385,6 @@ export function AgentView({
           composerRef={viewport.composer}
           autoFocus={params.get("compose") === "1" && !focusAgentSwitcher}
           shortChat={!project}
-          sandboxStatus={sandboxStatus}
-          sandboxMode={sandboxMode}
         />
       )}
       {(readOnly || current?.role !== "main") && (

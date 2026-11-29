@@ -66,7 +66,7 @@ test("the conversation menu changes both models and their reasoning while the ag
     if (isTranscriptQuery(query))
       return bootstrapData(query, {
         ...transcript,
-        agent: { ...agent, status: "running" },
+        agent: { ...agent, ...choices.main, status: "running" },
       });
     if (query.includes("agents(projectId:")) return { project, agents };
     return config;
@@ -78,6 +78,10 @@ test("the conversation menu changes both models and their reasoning while the ag
     if (query.includes("setConversationModel(")) await push.push();
   });
   await page.goto(`/#/projects/${project.id}?agent=${agent.id}`);
+  const controls = page.getByRole("group", { name: "Agentensteuerung" });
+  await expect(
+    controls.getByText("original · xhigh", { exact: true }),
+  ).toBeVisible();
   const open = async () => {
     await page
       .getByRole("button", { name: "Projektaktionen", exact: true })
@@ -122,6 +126,9 @@ test("the conversation menu changes both models and their reasoning while the ag
     },
   ]);
   await dialog.getByRole("button", { name: "Schließen", exact: true }).click();
+  await expect(
+    controls.getByText("new-main · high", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Arbeitet …", { exact: true })).toBeVisible();
   await open();
   await expect(

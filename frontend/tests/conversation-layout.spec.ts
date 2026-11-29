@@ -9,7 +9,7 @@ import {
 import { bootstrapData, isTranscriptQuery } from "./fixtures/bootstrap-data";
 
 for (const childView of [false, true]) {
-  test(`conversation layout: ${childView ? "short child footer stays at viewport bottom" : "wide main composer and active goal outside history"}`, async ({
+  test(`conversation layout: ${childView ? "short child footer stays at viewport bottom" : "project composer matches the short-chat layout and goal stays outside history"}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 2200, height: 1000 });
@@ -99,7 +99,7 @@ for (const childView of [false, true]) {
         name: "Aufgabe oder neue Instruktion",
       });
       await expect(composer).toBeVisible();
-      expect((await composer.boundingBox())!.width).toBeGreaterThan(1200);
+      const projectInput = (await composer.boundingBox())!;
       const controls = page.getByRole("group", { name: "Agentensteuerung" });
       await expect(
         controls.getByRole("region", { name: "Zielstatus" }),
@@ -112,6 +112,16 @@ for (const childView of [false, true]) {
           .locator("[data-transcript-item]")
           .filter({ hasText: goal.objective }),
       ).toHaveCount(0);
+
+      await page.goto("/#/chats");
+      const shortChat = page.getByRole("textbox", {
+        name: "Nachricht",
+        exact: true,
+      });
+      await expect(shortChat).toBeVisible();
+      const shortChatInput = (await shortChat.boundingBox())!;
+      expect(shortChatInput.width).toBeCloseTo(projectInput.width, 0);
+      expect(shortChatInput.height).toBeCloseTo(projectInput.height, 0);
     }
   });
 }

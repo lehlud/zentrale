@@ -15,12 +15,10 @@ export function SandboxBadge({
   mode = "auto",
   status,
   showCheckedAt = false,
-  compact = false,
 }: {
   mode?: string;
   status?: SandboxStatus;
   showCheckedAt?: boolean;
-  compact?: boolean;
 }) {
   const { t, numberLocale } = useI18n();
   const observed = status?.mode === mode ? status : undefined;
@@ -32,14 +30,6 @@ export function SandboxBadge({
       : selected
         ? `${name(mode)} → ${name(selected)}`
         : `${name(mode)} · ${t(observed?.error ? "Ermittlung fehlgeschlagen" : "noch nicht ermittelt")}`;
-
-  if (compact) {
-    return (
-      <span className="text-[11px] text-muted">
-        {t("Sandbox: {selection}", { selection })}
-      </span>
-    );
-  }
 
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-2">

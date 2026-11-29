@@ -140,6 +140,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 			turnRevision, turnModel = processedRevision, choice
 		}
 
+		roundContext := withConversationModelSnapshot(turnContext, agentRecord)
 		engine.setRunState(agentID, "model", nil)
 		var system string
 		var tools []providers.Tool
@@ -155,7 +156,10 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		} else {
 			system, tools = engine.buildSystemPrompt(agentRecord), engine.agentToolsForModel(configuration.Model)
 		}
-		agentRecord, messages, err := engine.prepareContext(turnContext, agentRecord, configuration, false, estimatedPromptTokens(system, tools))
+		agentRecord, messages, err := engine.prepareContext(roundContext, agentRecord, configuration, false, estimatedPromptTokens(system, tools))
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return processedRevision, err
 		}
@@ -177,7 +181,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 			continue
 		}
 
-		result, assistant, err := engine.completeVisible(turnContext, agentID, providers.Request{
+		result, assistant, err := engine.completeVisible(roundContext, agentID, providers.Request{
 			Config:         configuration.Provider,
 			ReasoningLevel: configuration.ReasoningLevel,
 
@@ -188,6 +192,9 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 			Tools:    tools,
 			CacheKey: agentRecord.ID,
 		})
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return processedRevision, err
 		}

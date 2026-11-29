@@ -39,6 +39,12 @@ func (engine *Engine) meteredInference(ctx context.Context, agentID, purpose str
 			return providers.Result{}, fmt.Errorf("load inference agent: %w", err)
 		}
 		record.ID = agentID
+		// Admit the inference against the current selection before reserving usage.
+		// A change after admission takes effect at the next request boundary.
+		if snapshot, ok := ctx.Value(conversationModelSnapshotKey{}).(conversationModelSnapshot); ok &&
+			snapshot.agentID == agentID && snapshot.choice != agentModelChoice(record) {
+			return providers.Result{}, errConversationModelChanged
+		}
 		if purpose != "humanizer" {
 			choice := domain.ModelChoice{
 				ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: request.ReasoningLevel,

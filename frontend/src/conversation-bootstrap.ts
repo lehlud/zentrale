@@ -3,7 +3,7 @@ import {
   messageFields,
   type Transcript,
 } from "./agent-transcript";
-import type { Agent, ModelDefaults, Project, SandboxStatus } from "./generated";
+import type { Agent, ModelDefaults, Project } from "./generated";
 
 const compactAgentFields = agentFields.replace(/\s+summary\b/, "");
 
@@ -14,7 +14,7 @@ export const conversationBootstrapQuery = `query($projectId:String!, $agentId:St
   conversationBootstrap(projectId:$projectId, agentId:$agentId) {
     project { id name emoji archived archivePending ownerId directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths }
     agents { ${compactAgentFields} }
-    agent { ${compactAgentFields} contextWindow contextTokens }
+    agent { ${compactAgentFields} reasoningLevel contextWindow contextTokens }
     messages { ${messageFields} }
     goal { id agentId objective origin status requestedStatus requestReason sourceInputIds revision continuations blockedAttempts blocker reason evidence createdAt updatedAt }
     agentInputs { id agentId projectId text mode status createdAt deliveredAt attachments { id name mimeType size path machineId } }
@@ -22,8 +22,6 @@ export const conversationBootstrapQuery = `query($projectId:String!, $agentId:St
     questions { id title options mode status answer agentId }
     jobs { id command status error startedAt machineId agentId timeoutMs }
     modelDefaults { main { providerId modelId reasoningLevel } approver { providerId modelId reasoningLevel } }
-    sandboxMode
-    sandboxStatus { machineId mode level checkedAt error }
   }
 }`;
 
@@ -35,8 +33,6 @@ export type ConversationBootstrap = Pick<
   agents: Agent[];
   agent: Agent | null;
   modelDefaults: ModelDefaults;
-  sandboxMode: string;
-  sandboxStatus?: SandboxStatus | null;
 };
 
 export function bootstrapTranscript(

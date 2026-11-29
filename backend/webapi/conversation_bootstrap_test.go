@@ -38,7 +38,7 @@ func seedBootstrapHistory(t testing.TB, f *apiFixture, agents, messages, jobs in
 		if n == 0 {
 			role = "main"
 		}
-		add("agent", id, "history-project", map[string]any{"projectId": "history-project", "role": role, "summary": wire})
+		add("agent", id, "history-project", map[string]any{"projectId": "history-project", "role": role, "summary": wire, "reasoningLevel": "xhigh"})
 	}
 	for n := range messages {
 		parent := "history-agent-0000"
@@ -72,7 +72,7 @@ func seedBootstrapHistory(t testing.TB, f *apiFixture, agents, messages, jobs in
 const historyBootstrapQuery = `query{conversationBootstrap(projectId:"history-project",agentId:""){
  project { id name directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName }
  agents { id name role status parentId approverId projectId providerId modelId machineId error contextStart }
- agent { id name role status parentId approverId projectId providerId modelId machineId error contextStart contextWindow contextTokens }
+ agent { id name role status parentId approverId projectId providerId modelId machineId error contextStart reasoningLevel contextWindow contextTokens }
  messages { id agentId role content wire callId toolName createdAt
    attachments { id name mimeType size path machineId }
    activities { name arguments content network justification }
@@ -84,8 +84,6 @@ const historyBootstrapQuery = `query{conversationBootstrap(projectId:"history-pr
  questions { id title options mode status answer agentId }
  jobs { id command status error startedAt machineId agentId timeoutMs }
  modelDefaults { main { providerId modelId reasoningLevel } approver { providerId modelId reasoningLevel } }
- sandboxMode
- sandboxStatus { machineId mode level checkedAt error }
  }}`
 
 func TestConversationBootstrapLargeHistoryDefaultAgent(t *testing.T) {
@@ -95,6 +93,9 @@ func TestConversationBootstrapLargeHistoryDefaultAgent(t *testing.T) {
 	if data["agent"].(map[string]any)["id"] != "history-agent-0000" || len(data["agents"].([]any)) != 64 ||
 		len(data["messages"].([]any)) != 100 || len(data["jobs"].([]any)) != 3 {
 		t.Fatal("history was not scoped/bounded to the default main agent")
+	}
+	if data["agent"].(map[string]any)["reasoningLevel"] != "xhigh" {
+		t.Fatal("the selected agent's reasoning level was not projected")
 	}
 	for _, entry := range data["messages"].([]any) {
 		message := entry.(map[string]any)

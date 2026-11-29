@@ -1,10 +1,54 @@
 package agent
 
 import (
+	"context"
 	"errors"
 
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/providers"
 )
+
+var errConversationModelChanged = errors.New("conversation model changed during request preparation")
+
+type conversationModelSnapshotKey struct{}
+
+type conversationModelSnapshot struct {
+	agentID string
+	choice  domain.ModelChoice
+}
+
+func withConversationModelSnapshot(ctx context.Context, record domain.Agent) context.Context {
+	return context.WithValue(ctx, conversationModelSnapshotKey{}, conversationModelSnapshot{
+		agentID: record.ID,
+		choice:  agentModelChoice(record),
+	})
+}
+
+type reviewInference struct {
+	turn          context.Context
+	choice        domain.ModelChoice
+	configuration inferenceConfig
+}
+
+func (review *reviewInference) prepare(ctx context.Context, engine *Engine, record domain.Agent) (context.Context, inferenceConfig, error) {
+	choice := agentModelChoice(record)
+	if review.turn == nil || review.choice != choice {
+		configuration, err := engine.inferenceConfiguration(ctx, record)
+		if err != nil {
+			return nil, inferenceConfig{}, err
+		}
+
+		review.close()
+		review.turn = providers.WithResponsesTurn(ctx)
+		review.choice, review.configuration = choice, configuration
+	}
+
+	return withConversationModelSnapshot(review.turn, record), review.configuration, nil
+}
+
+func (review *reviewInference) close() {
+	providers.CloseResponsesTurn(review.turn)
+}
 
 func (engine *Engine) conversationModelTargets(agentID string) (domain.Agent, domain.Agent, error) {
 	var record domain.Agent

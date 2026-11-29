@@ -150,8 +150,6 @@ export function Workspace({
               onAgentSwitcherFocus={() => onFocusAgent("")}
               initialTranscript={bootstrapTranscript(bootstrap)}
               managedTranscript
-              sandboxMode={bootstrap.sandboxMode}
-              sandboxStatus={bootstrap.sandboxStatus ?? undefined}
             />
           </WorkspaceFiles>
         )

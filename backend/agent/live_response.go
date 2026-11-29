@@ -171,10 +171,11 @@ func (engine *Engine) completeVisible(
 	}
 	request.Messages = attachProjectImages(ctx, agentID, request.Messages)
 
-	writer := engine.beginResponse(agentID)
-	request.OnText = writer.append
-	request.OnRetry = func(providers.Retry) { writer.reset() }
+	var writer *responseWriter
 	defer func() {
+		if writer == nil {
+			return
+		}
 		status := "completed"
 
 		if err != nil {
@@ -188,7 +189,12 @@ func (engine *Engine) completeVisible(
 		writer.finish(status, result.Text)
 	}()
 
-	result, err = engine.completeModel(ctx, agentID, "main", request)
+	result, err = engine.meteredInference(ctx, agentID, "main", request, true, func(ctx context.Context, request providers.Request) (providers.Result, error) {
+		writer = engine.beginResponse(agentID)
+		request.OnText = writer.append
+		request.OnRetry = func(providers.Retry) { writer.reset() }
+		return engine.Provider.Complete(ctx, request)
+	})
 	if err == nil {
 		message = domain.Message{
 			ID:      writer.state.ID,

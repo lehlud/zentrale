@@ -195,8 +195,6 @@ func (engine *Engine) reviewGoal(
 	goal domain.Goal,
 	candidate domain.Message,
 ) (goalDecision, string, error) {
-	ctx = providers.WithResponsesTurn(ctx)
-	defer providers.CloseResponsesTurn(ctx)
 	approver, err := engine.familyApprover(record)
 	if err != nil {
 		return goalDecision{}, "", err
@@ -206,14 +204,8 @@ func (engine *Engine) reviewGoal(
 		return goalDecision{}, "", err
 	}
 	defer release()
-
-	if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
-		return goalDecision{}, "", err
-	}
-	configuration, err := engine.inferenceConfiguration(ctx, approver)
-	if err != nil {
-		return goalDecision{}, "", err
-	}
+	var inference reviewInference
+	defer inference.close()
 
 	reviewContext, err := engine.goalReviewContext(record, goal, candidate)
 	if err != nil {
@@ -238,7 +230,7 @@ func (engine *Engine) reviewGoal(
 
 	engine.setRunState(record.ID, "goal_review", nil)
 
-	for range maximumInspectionTurns {
+	for inspections := 0; inspections < maximumInspectionTurns; {
 		if err := ctx.Err(); err != nil {
 			return goalDecision{}, event.ID, err
 		}
@@ -246,20 +238,27 @@ func (engine *Engine) reviewGoal(
 		if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
 			return goalDecision{}, event.ID, err
 		}
+		roundContext, configuration, err := inference.prepare(ctx, engine, approver)
+		if err != nil {
+			return goalDecision{}, event.ID, err
+		}
 
 		tools := []providers.Tool{inspectTool()}
 		_, messages, err := engine.prepareContext(
-			ctx,
+			roundContext,
 			approver,
 			configuration,
 			false,
 			estimatedPromptTokens(goalReviewInstructions, tools),
 		)
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return goalDecision{}, event.ID, err
 		}
 
-		result, err := engine.completeModel(ctx, approver.ID, "goal_review", providers.Request{
+		result, err := engine.completeModel(roundContext, approver.ID, "goal_review", providers.Request{
 			Config:         configuration.Provider,
 			Model:          configuration.Model,
 			ReasoningLevel: configuration.ReasoningLevel,
@@ -269,6 +268,9 @@ func (engine *Engine) reviewGoal(
 			Tools:    tools,
 			CacheKey: approver.ID,
 		})
+		if errors.Is(err, errConversationModelChanged) {
+			continue
+		}
 		if err != nil {
 			return goalDecision{}, event.ID, err
 		}
@@ -295,6 +297,7 @@ func (engine *Engine) reviewGoal(
 		if err := engine.inspectForApprover(ctx, record, approver, result.Calls); err != nil {
 			return goalDecision{}, event.ID, err
 		}
+		inspections++
 	}
 
 	return goalDecision{}, event.ID, errors.New("goal completion audit inspection limit reached")
