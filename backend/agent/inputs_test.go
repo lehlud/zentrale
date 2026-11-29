@@ -78,6 +78,69 @@ func TestInputReceiptPrecedesPreparationAndSurvivesRequestCancellation(t *testin
 	}
 }
 
+func TestCyberPolicyBlockRetainsWorkAcrossRestart(t *testing.T) {
+	started, reject := make(chan struct{}), make(chan struct{})
+	engine, record := restartTestEngine(t, providerFunction(func(ctx context.Context, _ providers.Request) (providers.Result, error) {
+		close(started)
+		select {
+		case <-reject:
+			return providers.Result{}, &providers.ResponseError{Code: "cyber_policy"}
+		case <-ctx.Done():
+			return providers.Result{}, ctx.Err()
+		}
+	}))
+	if err := engine.Prompt(record.ID, "Inspect project settings"); err != nil {
+		t.Fatal(err)
+	}
+	waitForRestartProvider(t, engine, record.ID, started)
+	if _, err := engine.SubmitInput(record.ID, "queued", "Summarize the findings", "queue"); err != nil {
+		t.Fatal(err)
+	}
+	close(reject)
+	if final := waitForRestartAgent(t, engine, record.ID); final.Status != "error" || engine.RunState(record.ID).Phase != cyberPolicyPhase {
+		t.Fatal(final, engine.RunState(record.ID))
+	}
+	engine.Close()
+
+	const clarification = "Check only the documented local settings"
+	var calls atomic.Int32
+	restarted, err := New(engine.Store, withTestGoalReviewer(providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		calls.Add(1)
+		if !strings.Contains(JSON(request.Messages), clarification) {
+			t.Error("history was re-submitted without the new instruction")
+		}
+		return providers.Result{Text: "Settings inspected", UsageKnown: true}, nil
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Close)
+	restarted.Remote.Connector.NativeSessionsForTests = true
+	if err := restarted.NotifyAgent(record.ID, "An earlier job completed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.ResumeInputs(record.ID); err == nil {
+		t.Fatal("resumed without a new instruction")
+	}
+	if restarted.AgentWorkerActive(record.ID) || calls.Load() != 0 {
+		t.Fatal("policy rejection was automatically retried")
+	}
+
+	var queued domain.AgentInput
+	if err := engine.Store.Load("agent_input", "queued", &queued); err != nil || queued.Status != "queued" {
+		t.Fatal(queued, err)
+	}
+	if err := restarted.CancelInput(record.ID, queued.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Prompt(record.ID, clarification); err != nil {
+		t.Fatal(err)
+	}
+	if final := waitForRestartAgent(t, restarted, record.ID); final.Status != "idle" || calls.Load() != 1 {
+		t.Fatal(final, calls.Load())
+	}
+}
+
 func TestQueuedMessagesWaitForFinalAnswerAndReceiptsAreIdempotent(t *testing.T) {
 	requests := make(chan providers.Request, 4)
 	proceed := make(chan struct{}, 4)

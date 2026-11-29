@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  adminStatus,
   agent,
   agents,
   config,
@@ -125,3 +126,40 @@ for (const childView of [false, true]) {
     }
   });
 }
+
+test("a policy rejection keeps the project composer available without offering a retry", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  await page.routeWebSocket("**/events?*", () => {});
+  await page.route("**/graphql", async (route) => {
+    const { query } = route.request().postDataJSON();
+    const data = /\bstatus\s*\{/.test(query)
+      ? { status: adminStatus }
+      : isTranscriptQuery(query)
+        ? bootstrapData(query, {
+            ...transcript,
+            agent: {
+              ...agent,
+              status: "error",
+              error:
+                "provider did not complete the response (cyber_policy): Content flagged",
+            },
+          })
+        : { ...config, project, agents };
+    await route.fulfill({ json: { data } });
+  });
+  await page.goto(`/#/projects/${project.id}?agent=${agent.id}`);
+
+  const history = page.getByRole("region", { name: "Agentenverlauf" });
+  await expect(history.getByText(/cyber_policy/)).toBeVisible();
+  await expect(
+    history.getByText(/Präzisiere in einer neuen Nachricht das Ziel/),
+  ).toBeVisible();
+  await expect(
+    history.getByRole("button", { name: "Erneut versuchen" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Aufgabe oder neue Instruktion" }),
+  ).toBeEditable();
+});

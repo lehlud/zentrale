@@ -123,6 +123,39 @@ func TestProviderDoesNotRetryPermanentFailures(t *testing.T) {
 	}
 }
 
+func TestCyberPolicyRequestIsNotRetried(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"HTTP", 503, `{"error":{"code":"cyber_policy"}}`},
+		{"stream", 200, "data: " + `{"type":"response.failed","response":{"error":{"code":"cyber_policy","message":"Content flagged"}}}` + "\n\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := New()
+			attempts := 0
+			client.HTTP.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+				attempts++
+				_ = request.Body.Close()
+				return fixtureResponse(test.status, test.body), nil
+			})
+			client.waitRetry = func(context.Context, time.Duration) error {
+				t.Fatal("policy rejection scheduled a retry")
+				return nil
+			}
+
+			_, err := client.Complete(context.Background(), Request{
+				Config: domain.Provider{Kind: "openai", BaseURL: "https://provider.example"},
+				Model:  domain.LanguageModel{ID: "test"},
+			})
+			if !IsCyberPolicyError(err) || attempts != 1 {
+				t.Fatal(err, attempts)
+			}
+		})
+	}
+}
+
 func TestProviderRetryLimitAdviceAndCancellation(t *testing.T) {
 	client, attempts, waits := New(), 0, 0
 	client.HTTP.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {

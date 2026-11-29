@@ -191,6 +191,27 @@ func TestResponsesSocketUnsupportedHandshakeFallsBackAndIsRemembered(t *testing.
 	}
 }
 
+func TestResponsesSocketPolicyRejectionDoesNotFallBackToHTTP(t *testing.T) {
+	var sockets, posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts.Add(1)
+			_ = json.NewEncoder(w).Encode(fixtureCompleted("http")["response"])
+			return
+		}
+		sockets.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"cyber_policy"}}`))
+	}))
+	defer server.Close()
+	client := New()
+
+	_, err := client.Complete(context.Background(), socketFixtureRequest(server.URL))
+	if !IsCyberPolicyError(err) || sockets.Load() != 1 || posts.Load() != 0 {
+		t.Fatal(err, sockets.Load(), posts.Load())
+	}
+}
+
 func TestResponsesSocketInterruptedDraftResetsAndCancellationStopsRead(t *testing.T) {
 	for _, reset := range []bool{false, true} {
 		t.Run(fmt.Sprint(reset), func(t *testing.T) {

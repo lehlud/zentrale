@@ -16,12 +16,14 @@ export function AgentGoal({
   working,
   reviewing,
   allowDiscard = true,
+  allowResume = true,
   compact = false,
 }: {
   goal: Goal;
   working: boolean;
   reviewing: boolean;
   allowDiscard?: boolean;
+  allowResume?: boolean;
   compact?: boolean;
 }) {
   const { t } = useI18n();
@@ -116,7 +118,7 @@ export function AgentGoal({
                         {t("Ziel pausieren")}
                       </Button>
                     )}
-                    {!working && (
+                    {!working && allowResume && (
                       <Button
                         size="sm"
                         variant="secondary"

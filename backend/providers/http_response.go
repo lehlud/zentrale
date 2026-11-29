@@ -24,26 +24,37 @@ type HTTPError struct {
 }
 
 func (failure *HTTPError) Error() string {
+	if IsCyberPolicyError(failure) {
+		return (&ResponseError{Code: "cyber_policy"}).Error()
+	}
 	return fmt.Sprintf("provider HTTP %d (check model, credentials and endpoint)", failure.Status)
+}
+
+func providerHTTPFailure(response *http.Response) *HTTPError {
+	failure := &HTTPError{Status: response.StatusCode}
+	if response.Body == nil {
+		return failure
+	}
+
+	var envelope struct {
+		Error struct {
+			Code  string `json:"code"`
+			Type  string `json:"type"`
+			Param string `json:"param"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&envelope)
+
+	failure.Code, failure.Param = envelope.Error.Code, envelope.Error.Param
+	if failure.Code == "" {
+		failure.Code = envelope.Error.Type
+	}
+	return failure
 }
 
 func decodeProviderResponse(response *http.Response, streaming ...streamRequest) (map[string]any, error) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var envelope struct {
-			Error struct {
-				Code  string `json:"code"`
-				Type  string `json:"type"`
-				Param string `json:"param"`
-			} `json:"error"`
-		}
-
-		_ = json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&envelope)
-
-		if envelope.Error.Code == "" {
-			envelope.Error.Code = envelope.Error.Type
-		}
-
-		return nil, &HTTPError{Status: response.StatusCode, Code: envelope.Error.Code, Param: envelope.Error.Param}
+		return nil, providerHTTPFailure(response)
 	}
 
 	body := bufio.NewReader(response.Body)

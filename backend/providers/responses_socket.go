@@ -118,7 +118,7 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		activity.close()
 		if ctx.Err() != nil {
 			failure = ctx.Err()
-		} else if errors.Is(cause, errProviderIdle) {
+		} else if errors.Is(cause, errProviderIdle) && !IsCyberPolicyError(failure) {
 			failure = errProviderIdle
 		}
 		observeAttempt(ctx, "websocket", started, sent, status, data, failure)
@@ -139,6 +139,9 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 			return data, nil
 		}
 		socket.close()
+		if IsCyberPolicyError(failure) {
+			return nil, failure
+		}
 		var responseError *ResponseError
 		missingPrevious := canContinue && errors.As(failure, &responseError) && responseError.Code == "previous_response_not_found"
 		canContinue = false
@@ -215,21 +218,22 @@ func (client *HTTPClient) socketAttempt(ctx context.Context, request Request, bo
 		var response *http.Response
 		connection, response, err = dialer.DialContext(ctx, handshake.URL.String(), handshake.Header)
 		if err != nil {
-			status := 0
-			if response != nil {
-				status = response.StatusCode
-				if response.Body != nil {
-					_ = response.Body.Close()
-				}
+			if response == nil {
+				return nil, 0, 0, false, err
 			}
-			switch status {
+			failure := providerHTTPFailure(response)
+			if response.Body != nil {
+				_ = response.Body.Close()
+			}
+			if IsCyberPolicyError(failure) {
+				return nil, 0, failure.Status, false, failure
+			}
+			switch failure.Status {
 			case 400, 401, 403, 404, 405, 426, 501:
-				return nil, 0, status, false, errSocketUnsupported
+				return nil, 0, failure.Status, false, errSocketUnsupported
 			}
-			if status != 0 {
-				return nil, 0, status, false, &HTTPError{Status: status, RetryAfter: response.Header.Get("Retry-After"), ReceivedAt: time.Now()}
-			}
-			return nil, 0, status, false, err
+			failure.RetryAfter, failure.ReceivedAt = response.Header.Get("Retry-After"), time.Now()
+			return nil, 0, failure.Status, false, failure
 		}
 		captureResponsesRoute(handshake, response)
 		connection.SetReadLimit(maximumJSONResponseBytes)
@@ -295,7 +299,7 @@ func (client *HTTPClient) socketAttempt(ctx context.Context, request Request, bo
 		}
 		if event["error"] != nil || event["type"] == "error" {
 			failure := responseFailure(event)
-			if !published && (failure.Code == "unsupported_transport" || failure.Code == "websocket_not_supported") {
+			if !published && !IsCyberPolicyError(failure) && (failure.Code == "unsupported_transport" || failure.Code == "websocket_not_supported") {
 				return nil, sentBytes, 101, published, errSocketUnsupported
 			}
 			return nil, sentBytes, 101, published, failure

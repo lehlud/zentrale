@@ -27,6 +27,9 @@ func (client *HTTPClient) Compact(ctx context.Context, request Request) (Result,
 		"input":        responsesInput(request.Messages),
 	})
 	if err != nil {
+		if IsCyberPolicyError(err) {
+			return Result{}, err
+		}
 		var failure *HTTPError
 		// Optional endpoint/model/schema support can fail with 400 or 422.
 		// Retain the complete originals and use portable compaction in that case.

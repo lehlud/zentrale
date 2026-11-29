@@ -10,8 +10,11 @@ import (
 
 	"github.com/lehlud/zentrale/datastore"
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/providers"
 	"github.com/lehlud/zentrale/remote"
 )
+
+const cyberPolicyPhase = "cyber_policy"
 
 var inputIDPattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,128}$")
 
@@ -390,6 +393,9 @@ func (engine *Engine) ResumeInputs(agentID string) error {
 	if record.Role == "approver" {
 		return errors.New("send instructions to the main agent")
 	}
+	if engine.awaitsPolicyClarification(record.ID, record.Status) {
+		return errors.New("send a new message clarifying the goal and authorized scope before resuming")
+	}
 
 	if err := engine.projectEnvironmentAvailable(record.ProjectID); err != nil {
 		return err
@@ -466,6 +472,18 @@ func (engine *Engine) RunState(agentID string) domain.AgentRunState {
 	return state
 }
 
+func (engine *Engine) awaitsPolicyClarification(agentID, status string) bool {
+	if status != "error" {
+		return false
+	}
+	state := engine.RunState(agentID)
+	// Recognize saved errors written before the dedicated run phase existed.
+	const legacyPrefix = "provider did not complete the response (cyber_policy"
+	return state.Phase == cyberPolicyPhase ||
+		strings.HasPrefix(state.Error, legacyPrefix+")") ||
+		strings.HasPrefix(state.Error, legacyPrefix+";")
+}
+
 func (engine *Engine) setRunState(agentID, phase string, failure error) {
 	engine.publishRunState(agentRunState(agentID, phase, failure))
 }
@@ -475,6 +493,9 @@ func agentRunState(agentID, phase string, failure error) domain.AgentRunState {
 
 	if failure != nil {
 		state.Error = failure.Error()
+		if providers.IsCyberPolicyError(failure) {
+			state.Phase = cyberPolicyPhase
+		}
 
 		if challenge := remote.HostKeyChallenge(failure); challenge.PublicKey != "" {
 			state.HostKey = challenge
@@ -512,6 +533,9 @@ func (engine *Engine) recoverInputs() error {
 		}
 
 		id := stringArg(value, "id")
+		if engine.awaitsPolicyClarification(id, stringArg(value, "status")) {
+			continue
+		}
 		var stopped agentStopRecord
 		if err := engine.Store.Load("agent_stop", id, &stopped); err != nil &&
 			!errors.Is(err, sql.ErrNoRows) {

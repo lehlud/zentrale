@@ -92,10 +92,11 @@ func (client *HTTPClient) postWithRetry(original *http.Request, streaming ...str
 		if response != nil {
 			status = response.StatusCode
 		}
+		idle := errors.Is(cause, errProviderIdle) && !IsCyberPolicyError(failure)
 		observedFailure := failure
 		if original.Context().Err() != nil {
 			observedFailure = original.Context().Err()
-		} else if errors.Is(cause, errProviderIdle) {
+		} else if idle {
 			observedFailure = errProviderIdle
 		}
 		observeAttempt(original.Context(), "http", started, int(original.ContentLength), status, result, observedFailure)
@@ -104,7 +105,7 @@ func (client *HTTPClient) postWithRetry(original *http.Request, streaming ...str
 			return nil, err
 		}
 
-		if errors.Is(cause, errProviderIdle) && (response == nil || response.StatusCode >= 200 && response.StatusCode < 300) {
+		if idle && (response == nil || response.StatusCode >= 200 && response.StatusCode < 300) {
 			failure = errProviderIdle
 		}
 
@@ -149,6 +150,10 @@ func (client *HTTPClient) postWithRetry(original *http.Request, streaming ...str
 }
 
 func temporaryProviderFailure(failure error) bool {
+	if IsCyberPolicyError(failure) {
+		return false
+	}
+
 	var readFailure *providerReadError
 	if errors.As(failure, &readFailure) {
 		return true

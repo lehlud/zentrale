@@ -103,6 +103,12 @@ export function AgentView({
     agentError !== "service restarted"
       ? agentError
       : undefined;
+  const policyBlocked =
+    current?.status === "error" &&
+    (data?.agentRunState?.phase === "cyber_policy" ||
+      /^provider did not complete the response \(cyber_policy[;)]/.test(
+        agentFailure ?? "",
+      ));
   const canContinue =
     current?.role === "main" &&
     ((current.status === "interrupted" && !agentFailure) ||
@@ -192,6 +198,7 @@ export function AgentView({
                 working={current?.status === "running"}
                 reviewing={data.agentRunState?.phase === "goal_review"}
                 allowDiscard={current?.role === "main"}
+                allowResume={!policyBlocked}
               />
             )}
         </AgentControls>
@@ -347,11 +354,20 @@ export function AgentView({
           onRetry={
             error
               ? () => api.refresh()
-              : agentFailure && current?.role !== "approver"
+              : agentFailure && !policyBlocked && current?.role !== "approver"
                 ? resume
                 : undefined
           }
         />
+        {policyBlocked && !readOnly && (
+          <p className="my-3 text-sm text-muted">
+            {t(
+              current?.role === "main"
+                ? "Der Arbeitsstand bleibt erhalten. Präzisiere in einer neuen Nachricht das Ziel und den zulässigen Umfang."
+                : "Der Arbeitsstand bleibt erhalten. Präzisiere das Ziel und den zulässigen Umfang im Hauptchat.",
+            )}
+          </p>
+        )}
         {canContinue && (
           <Button
             variant="ghost"
@@ -393,7 +409,7 @@ export function AgentView({
           className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs text-muted sm:px-6 lg:left-[var(--sidebar-width,260px)] lg:px-8"
         >
           <p>{t("Dieser Verlauf ist schreibgeschützt.")}</p>
-          {!readOnly && current?.role === "subagent" && (
+          {!readOnly && !policyBlocked && current?.role === "subagent" && (
             <Button
               size="sm"
               variant="secondary"

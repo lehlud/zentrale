@@ -101,6 +101,9 @@ func addResponsesBreakpoints(body map[string]any) {
 }
 
 func rejectedCacheOption(failure error) bool {
+	if IsCyberPolicyError(failure) {
+		return false
+	}
 	var httpFailure *HTTPError
 	var responseFailure *ResponseError
 	param := ""

@@ -244,6 +244,10 @@ export const english: Record<string, string> = {
   "Nachricht erneut senden": "Retry sending message",
   "Noch nicht übernommen": "Not accepted yet",
   "Verarbeitung fortsetzen": "Resume processing",
+  "Der Arbeitsstand bleibt erhalten. Präzisiere in einer neuen Nachricht das Ziel und den zulässigen Umfang.":
+    "Your progress is saved. Clarify the goal and authorized scope in a new message.",
+  "Der Arbeitsstand bleibt erhalten. Präzisiere das Ziel und den zulässigen Umfang im Hauptchat.":
+    "Your progress is saved. Clarify the goal and authorized scope in the main conversation.",
   "Wartende Nachricht bearbeiten": "Edit queued message",
   "Wartende Nachricht entfernen": "Remove queued message",
   "Nachricht übernommen …": "Message accepted …",
@@ -908,6 +912,8 @@ export const germanErrors: Record<string, string> = {
     "Die Modellverbindung wurde vor dem Antwortende unterbrochen. Erneut versuchen.",
   "provider did not complete the response; retry the request":
     "Das Modell konnte seine Antwort nicht abschließen. Erneut versuchen.",
+  "send a new message clarifying the goal and authorized scope before resuming":
+    "Präzisiere in einer neuen Nachricht das Ziel und den zulässigen Umfang, bevor du weiterarbeitest.",
   "invalid provider stream event":
     "Der Anbieter hat einen ungültigen Antwortabschnitt gesendet. Erneut versuchen.",
   "invalid completed provider response":

@@ -1,9 +1,20 @@
 package providers
 
 import (
+	"errors"
 	"strings"
 	"unicode"
 )
+
+// IsCyberPolicyError reports an explicit provider decision across response formats.
+func IsCyberPolicyError(err error) bool {
+	var response *ResponseError
+	if errors.As(err, &response) {
+		return strings.EqualFold(response.Code, "cyber_policy") || strings.EqualFold(response.Reason, "cyber_policy")
+	}
+	var httpFailure *HTTPError
+	return errors.As(err, &httpFailure) && strings.EqualFold(httpFailure.Code, "cyber_policy")
+}
 
 // ResponseError retains the terminal provider diagnostic without retaining the
 // response envelope, unfinished text, encrypted reasoning or tool arguments.

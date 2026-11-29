@@ -9,6 +9,7 @@ import (
 
 	"github.com/lehlud/zentrale/datastore"
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/providers"
 )
 
 func (engine *Engine) Create(projectID, name, providerID, approverProviderID, parentID string) (domain.Agent, error) {
@@ -179,7 +180,7 @@ func (engine *Engine) wakeNotPaused(agentRecord domain.Agent) error {
 	stopped := engine.stopRequested[agentID]
 	engine.mu.Unlock()
 
-	if stopped {
+	if stopped || engine.awaitsPolicyClarification(agentID, agentRecord.Status) {
 		return nil
 	}
 
@@ -334,7 +335,7 @@ func (engine *Engine) runAgent(ctx context.Context, agentID string, cancel conte
 		restart := engine.inputRevisions[agentID] > processedRevision && !engine.stopRequested[agentID] && engine.ctx.Err() == nil
 		engine.mu.Unlock()
 
-		if finished && restart {
+		if finished && restart && !providers.IsCyberPolicyError(runError) {
 			var record domain.Agent
 			if engine.Store.Load("agent", agentID, &record) == nil {
 				_ = engine.resumeBlockedInputs(agentID)
@@ -380,7 +381,8 @@ func (engine *Engine) finishAgent(agentID string, runError error) bool {
 	explicitStop := engine.stopRequested[agentID]
 	engine.mu.Unlock()
 	var goalStop *goalStoppedError
-	if engine.ctx.Err() != nil && runError != nil && !explicitStop && !errors.As(runError, &goalStop) {
+	if engine.ctx.Err() != nil && runError != nil && !explicitStop && !errors.As(runError, &goalStop) &&
+		!providers.IsCyberPolicyError(runError) {
 		status, failure = "interrupted", ""
 		runError = nil
 	}

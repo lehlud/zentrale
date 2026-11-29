@@ -114,6 +114,13 @@ func TestNativeCompactionCanonicalWindowAndCapabilityErrors(t *testing.T) {
 	}
 
 	client.HTTP.Transport = fixtureTransport(func(*http.Request) (*http.Response, error) {
+		return fixtureResponse(400, `{"error":{"code":"cyber_policy"}}`), nil
+	})
+	if _, err := client.Compact(context.Background(), request); !IsCyberPolicyError(err) {
+		t.Fatal("expected policy rejection from native compaction", err)
+	}
+
+	client.HTTP.Transport = fixtureTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("unsupported provider contacted native route")
 		return nil, nil
 	})
