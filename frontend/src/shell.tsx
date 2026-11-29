@@ -21,7 +21,11 @@ import { Icon } from "./icons";
 import { useMediaQuery } from "./media";
 import { NewConversation } from "./new-conversation";
 import { newChatHref, SidebarChatHistory } from "./short-chats";
-import { SidebarProjects } from "./sidebar-projects";
+import {
+  canWriteSidebarProject,
+  SidebarProjects,
+  useSidebarProjects,
+} from "./sidebar-projects";
 import { Inspect } from "./ui";
 import { useSessionUser } from "./session";
 
@@ -89,6 +93,13 @@ function Navigation({
   const sidebar = useSidebar()!;
   const user = useSessionUser();
   const { page, projectId } = useRoute();
+  const projectList = useSidebarProjects();
+  const inProject = page === "projects" && Boolean(projectId);
+  const project = inProject
+    ? projectList.data?.projects?.find((item) => item.id === projectId)
+    : undefined;
+  const canComposeInProject =
+    project && canWriteSidebarProject(project, user?.id ?? "");
   const routeSection = page === "projects" || page === "chats" ? page : null;
   const [section, setSection] = useState<string>(routeSection ?? "chats");
   const collapsed = sidebar.collapsed && !sidebar.compact;
@@ -131,23 +142,40 @@ function Navigation({
               <Icon name="sidebar" className="size-5" />
             </Button>
           )}
-          <Link
-            href={newChatHref}
-            aria-label={t("Neue Unterhaltung")}
-            aria-current={page === "chats" && !projectId ? "page" : undefined}
-            onPress={() => {
-              setSection("chats");
-              onNavigate?.();
-              onCompose();
-            }}
-            className={buttonVariants({
-              variant: "ghost",
-              isIconOnly: true,
-              className: "size-11",
-            })}
-          >
-            <Icon name="compose" className="size-5" />
-          </Link>
+          {inProject ? (
+            <Button
+              isIconOnly
+              variant="ghost"
+              aria-label={t("Neue Unterhaltung")}
+              className="size-11"
+              isDisabled={!canComposeInProject}
+              onPress={() => {
+                setSection("projects");
+                onNavigate?.();
+                sidebar.newConversation(projectId);
+              }}
+            >
+              <Icon name="compose" className="size-5" />
+            </Button>
+          ) : (
+            <Link
+              href={newChatHref}
+              aria-label={t("Neue Unterhaltung")}
+              aria-current={page === "chats" && !projectId ? "page" : undefined}
+              onPress={() => {
+                setSection("chats");
+                onNavigate?.();
+                onCompose();
+              }}
+              className={buttonVariants({
+                variant: "ghost",
+                isIconOnly: true,
+                className: "size-11",
+              })}
+            >
+              <Icon name="compose" className="size-5" />
+            </Link>
+          )}
         </div>
 
         <div className="col-start-1 row-start-2 min-h-0 overflow-y-auto border-r border-separator [scrollbar-width:none]">
@@ -181,6 +209,7 @@ function Navigation({
           <TabPanel id="projects" className={panelClass} shouldForceMount>
             <SidebarProjects
               key={user?.id}
+              projectList={projectList}
               userId={user?.id ?? ""}
               canCreate={
                 user?.role === "admin" || Boolean(user?.canCreateProjects)

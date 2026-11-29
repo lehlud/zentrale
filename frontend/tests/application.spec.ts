@@ -443,8 +443,8 @@ test("setup, configuration, agents, approvals and responsive navigation", async 
   ).toHaveCount(0);
 
   await page
-    .getByRole("main")
-    .getByRole("button", { name: "Neue Unterhaltung im Projekt", exact: true })
+    .getByRole("navigation", { name: "Hauptnavigation", exact: true })
+    .getByRole("button", { name: "Neue Unterhaltung", exact: true })
     .click();
 
   await expect(page.getByLabel("Aufgabe oder neue Instruktion")).toBeVisible();

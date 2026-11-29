@@ -171,9 +171,10 @@ for (const mobile of [false, true]) {
         .click();
     }
 
+    await openNavigation();
     await page
       .getByRole("button", {
-        name: "Neue Unterhaltung im Projekt",
+        name: "Neue Unterhaltung",
         exact: true,
       })
       .click();
@@ -277,7 +278,7 @@ for (const mobile of [false, true]) {
   });
 }
 
-test("project pencil retries creation in the same project after an error", async ({
+test("the sidebar retries creation in the same project after an error", async ({
   page,
 }) => {
   page.setDefaultTimeout(10000);
@@ -353,9 +354,9 @@ test("project pencil retries creation in the same project after an error", async
   });
   await page.goto(`/#/projects/${secondProject.id}`);
   await page
-    .getByRole("button", { name: "Neue Unterhaltung im Projekt", exact: true })
+    .getByRole("button", { name: "Neue Unterhaltung", exact: true })
     .click();
-  // The pencil attempts creation directly; the dialog is the recovery UI.
+  // The sidebar attempts creation directly; the dialog is the recovery UI.
   await expect.poll(() => attempts).toBe(1);
   const dialog = page.getByRole("dialog");
 

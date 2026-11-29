@@ -12,7 +12,24 @@ import { useI18n } from "./preferences";
 import { RenameConversation } from "./rename-conversation";
 import { Failure, useAction } from "./ui";
 
-type SidebarProject = Pick<Project, "id" | "name" | "archived" | "emoji">;
+type SidebarProject = Pick<
+  Project,
+  "id" | "name" | "archived" | "emoji" | "readOnlyMemberIds"
+>;
+
+export function useSidebarProjects() {
+  // Keep the sidebar independent of the conversation and machine configuration.
+  return useQuery<{ projects: SidebarProject[] }>(
+    `query { projects(limit:500) { id name emoji archived readOnlyMemberIds } }`,
+  );
+}
+
+export function canWriteSidebarProject(
+  project: SidebarProject,
+  userId: string,
+) {
+  return !project.archived && !project.readOnlyMemberIds?.includes(userId);
+}
 
 function ProjectIcon({ emoji }: { emoji?: string | null }) {
   return emoji ? (
@@ -58,10 +75,12 @@ function orderProjects(projects: SidebarProject[], order: string[]) {
 }
 
 export function SidebarProjects({
+  projectList,
   onNavigate,
   canCreate,
   userId,
 }: {
+  projectList: ReturnType<typeof useSidebarProjects>;
   onNavigate?: () => void;
   canCreate: boolean;
   userId: string;
@@ -69,11 +88,7 @@ export function SidebarProjects({
   const { t } = useI18n();
   const { projectId, page } = useRoute();
   const api = useAPI();
-  // Sidebar navigation needs no machine/provider/SSH configuration. Keep this
-  // parallel read small; conversation rendering never waits for its response.
-  const { data, error, loading } = useQuery<{ projects: SidebarProject[] }>(
-    `query { projects(limit:500) { id name emoji archived } }`,
-  );
+  const { data, error, loading } = projectList;
   const activity = useQuery<{ activeProjectIds: string[] }>(
     "query { activeProjectIds }",
   );
@@ -307,6 +322,7 @@ export function SidebarProjects({
                 {open && (
                   <SidebarConversations
                     projectId={project.id}
+                    canWrite={canWriteSidebarProject(project, userId)}
                     onNavigate={onNavigate}
                   />
                 )}
@@ -350,9 +366,11 @@ export function SidebarProjects({
 
 function SidebarConversations({
   projectId,
+  canWrite,
   onNavigate,
 }: {
   projectId: string;
+  canWrite: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -400,31 +418,33 @@ function SidebarConversations({
               <span className="sr-only">{t("Arbeitet")}</span>
             )}
           </Link>
-          <ActionsMenu
-            label={t("Aktionen für {name}", { name: agent.name })}
-            isDisabled={action.busy}
-            actions={[
-              {
-                id: "rename",
-                label: t("Umbenennen"),
-                isDisabled:
-                  agent.status === "running" || agent.status === "waiting",
-                onAction: () => setRenaming(agent),
-              },
-              {
-                id: "delete",
-                label: t("Entfernen"),
-                destructive: true,
-                onAction: () =>
-                  void action.run(async () => {
-                    await api.removeAgent(agent.id);
-                    if (branchContains(branch, activeId ?? ""))
-                      location.hash = `#/projects/${encodeURIComponent(projectId)}`;
-                    onNavigate?.();
-                  }),
-              },
-            ]}
-          />
+          {canWrite && (
+            <ActionsMenu
+              label={t("Aktionen für {name}", { name: agent.name })}
+              isDisabled={action.busy}
+              actions={[
+                {
+                  id: "rename",
+                  label: t("Umbenennen"),
+                  isDisabled:
+                    agent.status === "running" || agent.status === "waiting",
+                  onAction: () => setRenaming(agent),
+                },
+                {
+                  id: "delete",
+                  label: t("Entfernen"),
+                  destructive: true,
+                  onAction: () =>
+                    void action.run(async () => {
+                      await api.removeAgent(agent.id);
+                      if (branchContains(branch, activeId ?? ""))
+                        location.hash = `#/projects/${encodeURIComponent(projectId)}`;
+                      onNavigate?.();
+                    }),
+                },
+              ]}
+            />
+          )}
         </div>
         {children.length > 0 && (
           <ul

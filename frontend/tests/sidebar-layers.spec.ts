@@ -147,6 +147,15 @@ for (const mobile of [false, true]) {
         page.getByRole("dialog", { name: "Hauptnavigation" }),
       ).toHaveCount(0);
 
+    if (mobile)
+      await page
+        .getByRole("button", { name: "Menü öffnen", exact: true })
+        .click();
+    await page
+      .getByRole("link", { name: "Alle Projekte", exact: true })
+      .click();
+    await expect(page).toHaveURL(/#\/projects$/);
+
     // The rail shortcut needs to focus the composer even in an existing draft.
     for (const _ of [0, 1]) {
       if (mobile)

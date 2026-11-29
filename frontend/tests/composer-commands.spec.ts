@@ -213,6 +213,9 @@ test("the project menu offers Stop, removal and VM reset while the agent works",
   await expect(
     header.getByRole("heading", { name: project.name, exact: true }),
   ).toHaveCount(0);
+  await expect(
+    header.getByRole("button", { name: /Neue Unterhaltung/ }),
+  ).toHaveCount(0);
   await header
     .getByRole("button", { name: "Projektaktionen", exact: true })
     .click();

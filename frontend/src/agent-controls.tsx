@@ -205,16 +205,6 @@ export function AgentControls({
               </Dropdown.Popover>
             </Dropdown>
           )}
-          <Button
-            isIconOnly
-            variant="ghost"
-            aria-label={t("Neue Unterhaltung im Projekt")}
-            className="min-h-11 min-w-11"
-            isDisabled={action.busy}
-            onPress={() => sidebar?.newConversation(project.id)}
-          >
-            <Icon name="compose" className="size-5" />
-          </Button>
         </div>
       </div>
       {modelLabel && (

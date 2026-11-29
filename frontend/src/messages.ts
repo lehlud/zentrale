@@ -1449,7 +1449,6 @@ Object.assign(germanErrors, {
 
 Object.assign(english, {
   "Neue Unterhaltung": "New conversation",
-  "Neue Unterhaltung im Projekt": "New conversation in project",
   Unterhaltungsverlauf: "History",
   Angeheftet: "Pinned",
   Anheften: "Pin",
