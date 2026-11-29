@@ -23,7 +23,7 @@ import (
 // manual clarification path.
 const (
 	policyHandoverPhase    = "policy_handover"
-	policyHandoverResource = "policy_handover"
+	policyHandoverResource = "policy_handover_ledger"
 	maxPolicyHandovers     = 2
 	policyHandoverLimit    = 24000
 )
@@ -104,11 +104,7 @@ func (engine *Engine) recoverPolicyRejection(ctx context.Context, agentID string
 // handover. The next request therefore carries the recorded task, scope and
 // results instead of the request the provider just declined.
 func (engine *Engine) applyPolicyHandover(ctx context.Context, record domain.Agent, attempt int) error {
-	approver, err := engine.familyApprover(record)
-	if err != nil {
-		return err
-	}
-	configuration, err := engine.inferenceConfiguration(ctx, approver)
+	approver, configuration, err := engine.policyHandoverDestination(ctx, record)
 	if err != nil {
 		return err
 	}

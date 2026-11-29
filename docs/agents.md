@@ -44,16 +44,20 @@ replacing the active conversation's token estimate.
 
 Providers can decline a request under their own cyber policy, including
 authorized work that merely looks like security research. Zentrale keeps the
-conversation state in that case. The auto-approver model then condenses the
-history into a handover — original task, user clarifications, verified results,
-open steps and the authorized scope — and the worker continues the same task from
-it in a new request. The provider checks that request again under its regular
-policy and may decline it again, so a handover never overrides the provider's
-decision and is limited to two attempts per user task. Afterwards the conversation
-waits for a new message that clarifies goal and scope; any new message starts a
-fresh budget. Choose a reviewer model from another provider when the worker's
-provider is likely to decline this kind of work. The inference diagnostics label
-these requests as `policy_handover`.
+conversation state in that case. A second model then condenses the history into a
+handover — original task, user clarifications, verified results, open steps and
+the authorized scope — and the worker continues the same task from it in a new
+request. The provider checks that request again under its regular policy and may
+decline it again, so a handover never overrides the provider's decision and is
+limited to two attempts per user task. Afterwards the conversation waits for a new
+message that clarifies goal and scope; any new message starts a fresh budget.
+
+Administrators choose the handover model in the global settings. Without a
+selection, the conversation's auto-approver model writes the handover; a configured
+model that became unavailable falls back to it, so a removed provider does not
+disable recovery. Pick a model from another provider than the worker's when that
+provider is likely to decline such work. The inference diagnostics label these
+requests as `policy_handover`.
 
 ## Goals and review
 

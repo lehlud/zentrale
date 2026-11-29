@@ -513,6 +513,7 @@ export type Mutation = {
   setModelDefaults: boolean | null;
   setModelPresetPolicy: boolean | null;
   setPersonalModelDefaults: boolean | null;
+  setPolicyHandover: boolean | null;
   setProjectMember: boolean | null;
   setProjectTargetGrants: boolean | null;
   setShortChatPinned: boolean | null;
@@ -534,6 +535,12 @@ export type Note = {
   content: string;
   id: string;
   title: string;
+};
+export type PolicyHandoverSettings = {
+  model: ModelChoice;
+};
+export type PolicyHandoverSettingsInput = {
+  model?: ModelChoiceInput | null;
 };
 export type Pool = {
   id: string;
@@ -709,6 +716,7 @@ export type Query = {
   models: Array<LanguageModel> | null;
   notes: Array<Note | null> | null;
   personalModelDefaults: ModelDefaults | null;
+  policyHandoverSettings: PolicyHandoverSettings | null;
   poolConfiguration: string;
   pools: Array<Pool | null> | null;
   project: Project | null;

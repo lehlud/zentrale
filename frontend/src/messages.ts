@@ -40,6 +40,13 @@ export const english: Record<string, string> = {
     "Use the .hf.space address and a Gradio endpoint for text. For batch inference, the endpoint must accept and return a list.",
   "GPU-Humanizer einrichten": "Configure a GPU Humanizer",
   "Humanizer einrichten": "Configure Humanizer",
+  "Lehnt ein Anbieter eine Anfrage unter seiner Cyber-Policy ab, verdichtet dieses Modell den Verlauf für einen neuen Anlauf. Ohne Auswahl schreibt das Auto-Approver-Modell der Unterhaltung die Übergabe. Geprüft wird die neue Anfrage weiterhin vom ursprünglichen Anbieter.":
+    "When a provider declines a request under its cyber policy, this model condenses the conversation for a new attempt. Without a selection, the conversation's auto-approver model writes the handover. The original provider still checks the new request.",
+  "Auto-Approver-Modell der Unterhaltung":
+    "The conversation's auto-approver model",
+  "Modell auswählen": "Choose model",
+  "Auf Auto-Approver zurücksetzen": "Reset to the auto-approver model",
+  "Modell für den Wiederanlauf auswählen": "Choose the recovery model",
   "Der Endpunkt verarbeitet den gesamten Batch in einem Auftrag. Verwende einen für Batch-Inferenz bereitgestellten Humanizer.":
     "The endpoint processes the entire batch in one job. Use a Humanizer deployed for batch inference.",
   "Modell- oder Deployment-ID": "Model or deployment ID",

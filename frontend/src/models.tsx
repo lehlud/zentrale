@@ -83,7 +83,7 @@ export function useModels(
 type ModelChoiceFormProps = {
   providers: Pick<Provider, "id" | "name">[];
   value: ModelChoice;
-  role?: "main" | "approver" | "humanizer";
+  role?: "main" | "approver" | "humanizer" | "policy_handover";
   projectId?: string;
   onApply: (choice: ModelChoice) => void | Promise<void>;
 };
@@ -175,6 +175,7 @@ export function ModelChoiceForm({
         />
       )}
       {role !== "humanizer" &&
+        role !== "policy_handover" &&
         draft.modelId &&
         draft.providerId === providerId && (
           <ReasoningSelect

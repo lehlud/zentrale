@@ -12,6 +12,7 @@ import { Failure, Inspect, Title, useAction } from "./ui";
 import { AccountSettings } from "./account-settings";
 import { FileShareSettings } from "./file-share-settings";
 import { ShortChatSettings } from "./short-chat-settings";
+import { PolicyHandoverSettings } from "./policy-handover-settings";
 
 export function Settings({ admin }: { admin: boolean }) {
   const { t } = useI18n();
@@ -39,6 +40,7 @@ export function AdminSettings({ oidc }: { oidc: boolean }) {
         <ShortChatSettings />
         <FileShareSettings />
         <HumanizerSettings />
+        <PolicyHandoverSettings />
         <GitHubAPIAccess />
       </div>
     </>

@@ -20,6 +20,12 @@ type inferencePrefix struct {
 	messages      [][32]byte
 }
 
+// Installation-wide requests use a destination chosen in global settings rather
+// than a conversation model, so per-scope model presets do not apply to them.
+func installationWideDestination(purpose string) bool {
+	return purpose == "humanizer" || purpose == "policy_handover"
+}
+
 func (engine *Engine) completeModel(ctx context.Context, agentID, purpose string, request providers.Request) (providers.Result, error) {
 	return engine.meteredInference(ctx, agentID, purpose, request, true, engine.Provider.Complete)
 }
@@ -50,7 +56,7 @@ func (engine *Engine) meteredInference(ctx context.Context, agentID, purpose str
 			if err != nil || owner != request.Config.OwnerID {
 				return providers.Result{}, errors.New("model provider is not available in this conversation")
 			}
-		} else if purpose != "humanizer" {
+		} else if !installationWideDestination(purpose) {
 			choice := domain.ModelChoice{
 				ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: request.ReasoningLevel,
 			}

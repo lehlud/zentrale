@@ -68,12 +68,13 @@ missing human authorization still requires the user. Clarifications are
 idempotent per denial and persistently limited to two for the identical action,
 including across restarts and approver-context compaction.
 
-The same reviewer model writes the handover after a provider declines a worker
-request under its own cyber policy. That handover preserves the task, the user's
-clarifications, verified results, open steps and the authorized scope so the
-worker can continue in a new request. Writing a handover is not an approval: it
-grants nothing, the original provider re-checks the new request, and the
-clarification limits still apply.
+After a provider declines a worker request under its own cyber policy, a second
+model writes the handover. Administrators configure that model in the global
+settings; without a selection the reviewer model of the affected conversation
+writes it. The handover preserves the task, the user's clarifications, verified
+results, open steps and the authorized scope so the worker can continue in a new
+request. Writing a handover is not an approval: it grants nothing, the original
+provider re-checks the new request, and the clarification limits still apply.
 
 ## Verification
 
