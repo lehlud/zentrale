@@ -27,11 +27,12 @@ func (engine *Engine) prepareJobExecution(
 	}
 
 	var failures []error
+	placement := vmStorageFailover{}
 
 	for {
 		connection, machine, project, release, err := engine.connectForJob(ctx, record, request)
 		if err != nil {
-			return nil, errors.Join(append(failures, err)...)
+			return nil, placement.result(errors.Join(append(failures, err)...))
 		}
 
 		prepare := func() (string, string, error) {
@@ -88,10 +89,14 @@ func (engine *Engine) prepareJobExecution(
 		connection.Close()
 		release()
 
+		if !request.GPU && request.MachineID == "" && placement.retry(ctx, machine.ID, err) {
+			request.excludedMachines = placement.excluded
+			continue
+		}
 		// No approved user command has started yet. An automatic GPU placement
 		// may try another host if VFIO is held by another VM or setup fails.
 		if !request.GPU || request.MachineID != "" || ctx.Err() != nil {
-			return nil, err
+			return nil, placement.result(err)
 		}
 
 		if request.excludedMachines == nil {
@@ -111,7 +116,7 @@ func (engine *Engine) connectForJob(
 	noop := func() {}
 
 	if request.MachineID == "" && !request.GPU {
-		connection, machine, project, err := engine.connect(ctx, record)
+		connection, machine, project, err := engine.connectWithEditorCandidate(ctx, record, false, request.excludedMachines)
 		return connection, machine, project, noop, err
 	}
 

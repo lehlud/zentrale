@@ -82,14 +82,24 @@ def reject_scratch_mounts(path):
                 raise RuntimeError("project scratch contains a mount point: " + str(path))
 
 
-def scratch_uses_quota_tmpfs():
+def offload_available(temporary_root, disk_root):
+    if not disk_root.is_dir() or not os.access(disk_root, os.W_OK | os.X_OK):
+        return False
+    temporary_device = temporary_root.stat().st_dev
+    disk_device = disk_root.stat().st_dev
+    if temporary_device == disk_device:
+        return False
+
+    def device_number(device):
+        return f"{os.major(device)}:{os.minor(device)}"
+
+    memory = set()
     with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as mounts:
         for line in mounts:
             mount, filesystem = line.strip().split(" - ", 1)
-            if mount.split()[4] == "/tmp":
-                kind, _, options = filesystem.split()
-                return kind == "tmpfs" and bool({"usrquota", "grpquota"} & set(options.split(",")))
-    return False
+            if filesystem.split()[0] in ("tmpfs", "ramfs"):
+                memory.add(mount.split()[2])
+    return device_number(temporary_device) in memory and device_number(disk_device) not in memory
 
 
 def exchange_paths(first, second):
@@ -105,6 +115,18 @@ def retire_scratch(path):
     private_scratch_directory(path)
     reject_scratch_mounts(path)
     shutil.rmtree(path)
+
+
+def run_storage_command(arguments, *, destination, **options):
+    result = subprocess.run(
+        arguments, stderr=subprocess.PIPE, text=True, env=dict(os.environ, LC_ALL="C"),
+        **options,
+    )
+    if result.returncode:
+        for reason, message in ((errno.ENOSPC, "No space left on device"), (errno.EDQUOT, "Disk quota exceeded")):
+            if any(line.endswith(": " + message) for line in result.stderr.splitlines()):
+                raise OSError(reason, message, str(destination))
+        raise RuntimeError(Path(arguments[0]).name + " failed: " + result.stderr.strip())
 
 
 def offload_project_scratch(path):
@@ -143,9 +165,9 @@ def offload_project_scratch(path):
             retire_scratch(staging)
         private_scratch_directory(staging, create=True)
         try:
-            subprocess.run(
+            run_storage_command(
                 ["cp", "-a", "--sparse=always", "--", str(path) + "/.", str(staging)],
-                check=True, timeout=600,
+                destination=staging, timeout=600,
             )
             staging.rename(backing)
         finally:
@@ -154,15 +176,6 @@ def offload_project_scratch(path):
     private_scratch_directory(backing)
     exchange_paths(path, retired)
     retire_scratch(retired)
-
-
-def offload_available(temporary_root, disk_root):
-    return (
-        scratch_uses_quota_tmpfs()
-        and disk_root.is_dir()
-        and os.access(disk_root, os.W_OK | os.X_OK)
-        and temporary_root.stat().st_dev != disk_root.stat().st_dev
-    )
 
 
 def remove_project_scratch(path):

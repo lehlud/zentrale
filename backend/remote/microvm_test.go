@@ -21,12 +21,12 @@ import (
 func TestManagedVMSSHCommandFitsShellArgumentAndPreservesConfiguration(t *testing.T) {
 	machine := domain.Machine{
 		GPUDevices: []string{"0000:65:00.0"},
-		Storage:    []domain.StorageVolume{{ID: "quoted", Path: "/srv/project's files"}},
+		Storage:    []domain.StorageVolume{{ID: "quoted", Path: "/srv/project's files", Description: "project storage"}},
 	}
 	command := microVMCommand("run", machine)
-	// Measure the quoted SSH argument and leave half of Linux's 128 KiB
-	// limit available for machine configuration and the invocation path.
-	if size := len(shellCommand(command)); size >= 64*1024 {
+	// Include nested shell quoting and leave room below Linux's 128 KiB
+	// per-argument limit for the invocation path and bounded volume IDs.
+	if size := len(shellCommand(command)); size >= 72*1024 {
 		t.Fatalf("runner command is too large for nested SSH shell quoting: %d bytes", size)
 	}
 	match := regexp.MustCompile(`base64.b85decode\('([^']+)'\)`).FindStringSubmatch(strings.ReplaceAll(command, `'"'"'`, `'`))
@@ -73,6 +73,9 @@ func TestManagedVMSSHCommandFitsShellArgumentAndPreservesConfiguration(t *testin
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("runner bootstrap changed per-machine configuration")
+	}
+	if !reflect.DeepEqual(got["storage"], []any{map[string]any{"id": "quoted"}}) {
+		t.Fatalf("unexpected inline storage settings: %v", got["storage"])
 	}
 }
 

@@ -1,5 +1,6 @@
 """Local checks for host-side trust boundaries; actual KVM is tested over SSH."""
 
+import errno
 import hashlib
 import importlib.util
 import io
@@ -296,23 +297,22 @@ class MicroVMRunnerTests(unittest.TestCase):
                     [Path("/var/tmp") / ("zentrale-daemon-data-" + str(os.getuid()))]
                 )
 
-    def test_quota_offload_keeps_original_until_conversion_succeeds(self):
+    def test_offload_keeps_original_until_conversion_succeeds(self):
         scope = runner.private_directory(self.cache / "projects" / "project")
         disk = scope / "root.qcow2"
         disk.write_bytes(b"guest data")
         external = self.root / "disks" / "project.qcow2"
 
-        def convert(command, *, check):
-            self.assertTrue(check)
+        def convert(command, *, destination):
             self.assertEqual(command[1:7], ["convert", "-q", "-f", "qcow2", "-O", "qcow2"])
             self.assertEqual(Path(command[-2]).read_bytes(), b"guest data")
-            Path(command[-1]).write_bytes(b"converted guest data")
+            destination.write_bytes(b"converted guest data")
 
         with (
             patch.object(runner, "offloaded_disk", return_value=external),
-            patch.object(runner, "quota_limited_tmpfs", return_value=True) as quota,
+            patch.object(runner, "offload_available", return_value=True) as offload,
             patch.object(runner.shutil, "which", return_value="/usr/bin/qemu-img"),
-            patch.object(runner.subprocess, "run", side_effect=OSError("disk quota")) as image,
+            patch.object(runner, "run_storage_command", side_effect=OSError("disk quota")) as image,
         ):
             with self.assertRaisesRegex(OSError, "disk quota"):
                 runner.prepare_scope_disk(scope, None)
@@ -322,9 +322,70 @@ class MicroVMRunnerTests(unittest.TestCase):
             self.assertEqual(runner.prepare_scope_disk(scope, None), external)
             self.assertFalse(disk.exists())
             self.assertEqual(external.read_bytes(), b"converted guest data")
-            quota.return_value = False
+            offload.return_value = False
             self.assertEqual(runner.prepare_scope_disk(scope, None), external)
             self.assertEqual(image.call_count, 2)
+
+    def test_legacy_scope_preserves_lock_and_switches_control_after_cold_start(self):
+        disk_cache = self.root / "disk-runtime"
+        execution = {
+            "agentId": "project-example", "projectId": "example",
+            "installationId": "b" * 32,
+            "workspace": str(self.root / "project"),
+            "temporaryDirectory": str(self.root / "scratch"),
+        }
+        with (
+            patch.object(runner, "runtime_caches", return_value=(self.cache, disk_cache)),
+            patch.object(runner, "offload_available", return_value=True),
+            patch.object(runner, "offload_project_scratch") as offload,
+            patch.object(runner, "ensure_ready", return_value=("runtime", "base", "kernel")) as setup,
+            patch.object(runner, "prepare_scope_disk", return_value="retained-disk") as disk,
+            patch.object(runner, "boot_session") as boot,
+        ):
+            scope = runner.scope_directory(self.cache, execution)
+            old_control = scope / "session"
+            old_control.mkdir()
+            self.assertEqual(runner.scope_directory(runner.cache_directory(), execution), scope)
+            self.assertEqual(runner.session_scope(scope, create=True), scope)
+
+            runner.ensure_session(scope, {"runnerHash": "test"}, None, execution)
+            disk_scope = disk_cache / "projects" / scope.name
+            self.assertFalse(old_control.exists())
+            self.assertEqual(runner.session_scope(scope), disk_scope)
+            self.assertEqual((disk_scope / "identity.json").read_bytes(),
+                             (scope / "identity.json").read_bytes())
+            offload.assert_called_once_with(Path(execution["temporaryDirectory"]))
+            self.assertEqual(setup.call_args.args[0], disk_cache)
+            disk.assert_called_once_with(scope, "base")
+            self.assertEqual(boot.call_args.args[0], disk_scope)
+
+            new_control = disk_scope / "session"
+            new_control.mkdir()
+            runner.stop_session(scope)
+            self.assertFalse(new_control.exists())
+            self.assertEqual(runner.scope_directory(disk_cache, execution), scope)
+
+    def test_full_legacy_control_requests_recovery_only_without_a_running_invocation(self):
+        scope = self.cache / "projects" / ("a" * 64)
+        control = scope / "session"
+        control.mkdir(parents=True)
+        capacity = OSError(errno.ENOSPC, "No space left on device", str(control))
+        with (
+            patch.object(runner, "runtime_caches", return_value=(self.cache, self.root / "disk-runtime")),
+            patch.object(runner, "offload_available", return_value=True),
+            patch.object(runner, "supervisor_running", return_value=True),
+            patch.object(runner, "guest_responding", side_effect=capacity),
+            patch.object(runner, "active_invocations", return_value=True) as active,
+            patch.object(runner, "stop_session") as stop,
+        ):
+            with self.assertRaises(OSError) as busy:
+                runner.ensure_session(scope, {"runnerHash": "test"}, None, {})
+            self.assertIs(busy.exception, capacity)
+            active.return_value = False
+            with self.assertRaises(runner.RecoveryRequired) as idle:
+                runner.ensure_session(scope, {"runnerHash": "test"}, None, {})
+            self.assertEqual(idle.exception.reason, "storage_full")
+            stop.assert_not_called()
 
     def test_cold_boot_failure_keeps_disk_and_diagnostics_for_retry(self):
         scope = self.root / "scope"
@@ -769,7 +830,7 @@ class MicroVMRunnerTests(unittest.TestCase):
                 with (
                     patch.object(runner.sys, "argv", ["runner", "run", "{}", str(invocation)]),
                     patch.object(runner, "guard_parent"),
-                    patch.object(runner, "cache_directory", return_value=self.cache),
+                    patch.object(runner, "runtime_caches", return_value=(self.cache,)),
                     patch.object(runner, "run_invocation", return_value=0) as run,
                 ):
                     self.assertEqual(runner.main(), 0)
@@ -791,7 +852,7 @@ class MicroVMRunnerTests(unittest.TestCase):
         )
         with (
             patch.object(runner, "guard_parent"),
-            patch.object(runner, "cache_directory", return_value=self.cache),
+            patch.object(runner, "runtime_caches", return_value=(self.cache,)),
             patch.object(runner, "run_invocation") as run,
         ):
             for path in invalid:

@@ -75,6 +75,22 @@ func (*VMHealthPending) Error() string {
 	return "the managed MicroVM is slow to respond; existing jobs are still attached. Retry this operation when the guest responds"
 }
 
+type VMStorageFull struct {
+	Path  string
+	Quota bool
+}
+
+func (failure *VMStorageFull) Error() string {
+	reason := "the MicroVM host filesystem has no free space"
+	if failure.Quota {
+		reason = "the MicroVM host storage quota is exhausted"
+	}
+	if failure.Path != "" {
+		reason += " at " + failure.Path
+	}
+	return reason
+}
+
 // VMRecovery runs under the environment's lifecycle lock, before retrying work.
 type VMRecovery interface {
 	RecoverVM(context.Context, *Connection, domain.Machine, Execution, string) error
@@ -119,6 +135,16 @@ func microVMOptions(machines ...domain.Machine) map[string]any {
 
 	digest := sha256.Sum256([]byte(hashInput))
 	configuration["runnerHash"] = hex.EncodeToString(digest[:])
+	// Paths travel with the validated execution payload. The runner only needs
+	// the configured IDs to check that the payload contains every volume.
+	type volumeIdentity struct {
+		ID string `json:"id"`
+	}
+	volumes := make([]volumeIdentity, 0, len(machine.Storage))
+	for _, volume := range machine.Storage {
+		volumes = append(volumes, volumeIdentity{ID: volume.ID})
+	}
+	configuration["storage"] = volumes
 	return configuration
 }
 
@@ -310,6 +336,9 @@ func microVMAction(
 	if failure := parseVMStartupFailure(output, err); failure != nil {
 		return "", failure
 	}
+	if failure := parseVMStorageFull(output, err); failure != nil {
+		return "", failure
+	}
 	var exit interface{ ExitStatus() int }
 	if errors.As(err, &exit) && exit.ExitStatus() == 75 {
 		const marker = "ZENTRALE_VM_RECOVERY_REQUIRED "
@@ -324,12 +353,27 @@ func microVMAction(
 			switch failure.Reason {
 			case "guest_busy":
 				return "", &VMHealthPending{}
-			case "unresponsive", "configuration_changed", "supervisor_stopped":
+			case "unresponsive", "configuration_changed", "supervisor_stopped", "storage_full":
 				return "", &failure
 			}
 		}
 	}
 	return output, err
+}
+
+func parseVMStorageFull(output string, err error) *VMStorageFull {
+	var exit interface{ ExitStatus() int }
+	if !errors.As(err, &exit) || exit.ExitStatus() != 79 {
+		return nil
+	}
+	for _, line := range strings.Split(output, "\n") {
+		value, ok := strings.CutPrefix(line, "ZENTRALE_VM_STORAGE_FULL ")
+		var failure VMStorageFull
+		if ok && json.Unmarshal([]byte(value), &failure) == nil {
+			return &failure
+		}
+	}
+	return nil
 }
 
 const startupPhasePrefix = "ZENTRALE_STARTUP_PHASE "

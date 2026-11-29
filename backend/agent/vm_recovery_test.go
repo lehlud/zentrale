@@ -171,6 +171,10 @@ func TestVMPreflightRecoversAutomaticallyAndAccountsForSharedJobs(t *testing.T) 
 	if err := engine.RecoverVM(context.Background(), nil, machine, remote.Execution{AgentID: main.ID}, "unresponsive"); !errors.As(err, &pending) || cancelled.Load() || affected.terminationReason != "" || stops.Load() != 0 {
 		t.Fatalf("an inconclusive health check changed the active job: %v", err)
 	}
+	var capacity *remote.VMStorageFull
+	if err := engine.RecoverVM(context.Background(), nil, machine, remote.Execution{AgentID: main.ID}, "storage_full"); !errors.As(err, &capacity) || cancelled.Load() || affected.terminationReason != "" || stops.Load() != 0 {
+		t.Fatalf("storage recovery changed the active job: %v", err)
+	}
 	check := engine.CheckAgentConnection(context.Background(), main.ID)
 	if !check.Connected {
 		t.Fatalf("recovery reached the user as an error: %s", check.Error)

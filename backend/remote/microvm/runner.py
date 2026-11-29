@@ -6,6 +6,7 @@ unmodified, with its license, outside every guest-writable filesystem export.
 
 import ctypes
 import base64
+import errno
 import fcntl
 import gzip
 import hashlib
@@ -33,7 +34,10 @@ import zlib
 import threading
 import traceback
 
-from project_scratch import offload_project_scratch, resolve_project_scratch, scratch_backing
+from project_scratch import (
+    offload_available, offload_project_scratch, resolve_project_scratch,
+    run_storage_command, scratch_backing,
+)
 from memory import DEFAULT_RAM, HOTPLUG_BLOCK, HOTPLUG_DEVICE, MIB, MemoryController, memory_budget
 
 
@@ -41,6 +45,7 @@ UNAVAILABLE = 78
 RECOVERY_REQUIRED = 75
 STARTUP_FAILED = 76
 INVOCATION_INTERRUPTED = 77
+STORAGE_FULL = 79
 STARTUP_TIMEOUT = 1080
 KERNEL_BOOT_TIMEOUT = 75
 RETRY_BOOT_CPUS = 2
@@ -353,28 +358,30 @@ def disk_cache_directory():
     return Path("/var/tmp") / ("zentrale-microvm-disks-" + str(os.getuid()))
 
 
-def cache_directory(writable_roots=()):
-    # One location per SSH user protects concurrent projects too. Choosing a
-    # different cache for a broad workspace would expose another VM's cache.
+def runtime_caches():
     local = os.environ.get("ZENTRALE_LOCAL_VM_ROOT")
-    candidate = (
-        Path(local) / "runtime"
-        if local
-        else Path("/tmp") / ("zentrale-microvm-" + str(os.getuid()))
+    if local:
+        return (Path(local) / "runtime",)
+    return (
+        Path("/tmp") / ("zentrale-microvm-" + str(os.getuid())),
+        Path("/var/tmp") / ("zentrale-microvm-runtime-" + str(os.getuid())),
     )
-    cache = private_directory(candidate)
-    if any(within(root, cache) for root in writable_roots):
-        raise RuntimeError(
-            "the writable workspace contains the protected MicroVM cache: " + str(cache)
-        )
+
+
+def cache_directory(writable_roots=()):
+    caches = runtime_caches()
+    # Protect both runtime locations even on hosts still using the old cache.
     for description, storage in (
         ("MicroVM disk cache", disk_cache_directory()),
         ("daemon runtime storage", Path("/var/tmp") / ("zentrale-daemon-data-" + str(os.getuid()))),
+        *(("MicroVM cache", cache) for cache in caches),
     ):
         storage = storage.resolve()
         if any(within(root, storage) or within(storage, root) for root in writable_roots):
             raise RuntimeError(f"the writable workspace overlaps the protected {description}: {storage}")
-    return cache
+    if len(caches) == 2 and offload_available(caches[0].parent, caches[1].parent):
+        return private_directory(caches[1])
+    return private_directory(caches[0])
 
 
 class AlpinePackageUnavailable(RuntimeError):
@@ -965,8 +972,12 @@ def execute_vm(runtime, kernel, invocation):
 
 def atomic_json(filename, value):
     temporary = filename.with_name(filename.name + "." + secrets.token_hex(8) + ".new")
-    temporary.write_text(json.dumps(value), encoding="utf-8")
-    os.replace(temporary, filename)
+    try:
+        temporary.write_text(json.dumps(value), encoding="utf-8")
+        os.replace(temporary, filename)
+    except OSError as error:
+        temporary.unlink(missing_ok=True)
+        raise OSError(error.errno, error.strerror, str(filename)) from error
 
 
 def process_reference(pid=None):
@@ -1269,14 +1280,25 @@ def scope_directory(cache, execution, allow_rebind=False):
     if agent.startswith("project-"):
         if not re.fullmatch(r"[a-f0-9]{32}", installation):
             raise RuntimeError("Project VM requires its Zentrale installation identity")
-        scopes = private_directory(cache / "projects")
+        group = "projects"
         key = hashlib.sha256((installation + "\0" + project).encode()).hexdigest()
         identity["installationId"] = installation
     else:
         # Retain access to legacy disks for explicit cleanup. Never overwrite
         # or delete an old conversation disk while adopting project sharing.
-        scopes = private_directory(cache / "agents")
+        group = "agents"
         key = hashlib.sha256((project + "\0" + agent).encode()).hexdigest()
+    # Keep the old scope's lock as the lifecycle lock across the transition.
+    # Session files can change locations after the last old supervisor stops.
+    caches = runtime_caches()
+    if cache in caches:
+        for candidate in caches:
+            old_scope = candidate / group / key
+            if old_scope.exists() or old_scope.is_symlink():
+                private_directory(candidate, create=False)
+                cache = candidate
+                break
+    scopes = private_directory(cache / group)
     scope = private_directory(scopes / key)
     metadata = scope / "identity.json"
     with (scope / "identity.lock").open("a") as lock:
@@ -1292,8 +1314,35 @@ def scope_directory(cache, execution, allow_rebind=False):
     return scope
 
 
+def session_scope(scope, *, create=False):
+    caches = runtime_caches()
+    if len(caches) != 2 or scope.parent.parent != caches[0]:
+        return scope
+
+    legacy, disk = caches
+    target = disk / scope.parent.name / scope.name
+    old_session = scope / "session"
+    new_session = target / "session"
+    if old_session.is_dir():
+        if new_session.exists():
+            raise RuntimeError("MicroVM has two session directories; both were retained")
+        return scope
+    if target.exists() or target.is_symlink():
+        for directory in (disk, target.parent, target):
+            private_directory(directory, create=False)
+    elif not create or not offload_available(legacy.parent, disk.parent):
+        return scope
+    else:
+        for directory in (disk, target.parent, target):
+            private_directory(directory)
+    # Preserve the scope identity if a reboot clears its old tmpfs lock.
+    if create and not (target / "identity.json").exists():
+        atomic_json(target / "identity.json", json.loads((scope / "identity.json").read_text()))
+    return target
+
+
 def stop_session(scope):
-    control = scope / "session"
+    control = session_scope(scope) / "session"
     if not control.is_dir():
         return
     (control / "stop").touch()
@@ -1587,18 +1636,6 @@ def supervisor_running(control):
         return False
 
 
-def quota_limited_tmpfs(scope):
-    with Path("/proc/self/mountinfo").open() as mounts:
-        for line in mounts:
-            mount, filesystem = line.strip().split(" - ", 1)
-            if mount.split()[4] == "/tmp":
-                kind, _, options = filesystem.split()
-                if kind == "tmpfs" and "usrquota" in options.split(","):
-                    disk_root = Path("/var/tmp")
-                    return disk_root.is_dir() and scope.stat().st_dev != disk_root.stat().st_dev
-    return False
-
-
 def offloaded_disk(scope):
     return disk_cache_directory() / (scope.parent.name + "-" + scope.name + ".qcow2")
 
@@ -1607,11 +1644,12 @@ def prepare_scope_disk(scope, base):
     local = scope / "root.qcow2"
     external = offloaded_disk(scope)
     image_tool = shutil.which("qemu-img", path=SYSTEM_PATH)
-    if not external.exists() and not external.is_symlink() and not quota_limited_tmpfs(scope):
+    if not external.exists() and not external.is_symlink() and not offload_available(scope, external.parent.parent):
         if not local.exists():
-            subprocess.run(
+            run_storage_command(
                 [image_tool, "create", "-q", "-f", "qcow2", "-F", "raw",
-                 "-b", str(base), str(local)], check=True,
+                 "-b", str(base), str(local)],
+                destination=local,
             )
         return local
 
@@ -1627,9 +1665,10 @@ def prepare_scope_disk(scope, base):
     temporary = external.with_suffix(".partial")
     temporary.unlink(missing_ok=True)
     try:
-        subprocess.run(
+        run_storage_command(
             [image_tool, "convert", "-q", "-f", source_format, "-O", "qcow2",
-             str(source), str(temporary)], check=True,
+             str(source), str(temporary)],
+            destination=temporary,
         )
         temporary.chmod(0o600)
         with temporary.open("rb") as image:
@@ -1648,20 +1687,29 @@ def prepare_scope_disk(scope, base):
 
 
 def ensure_session(scope, configuration, kernel, execution):
-    control = scope / "session"
+    control = session_scope(scope) / "session"
     addresses = gpu_devices(configuration)
     vcpus = available_vcpus()
     identity = session_identity(configuration, execution, vcpus)
     if control.is_dir():
         compatible = compatible_session(control, configuration, execution)
         check_workspace = execution.get("checkWorkspace") is True
-        responsive = supervisor_running(control) and guest_responding(
-            control, check_workspace=check_workspace
-        )
-        if not responsive and supervisor_running(control):
-            # A slow shared control filesystem can delay a heartbeat while
-            # the supervisor and guest jobs are still executing.
-            responsive = guest_responding(control, timeout=10, check_workspace=check_workspace)
+        try:
+            responsive = supervisor_running(control) and guest_responding(
+                control, check_workspace=check_workspace
+            )
+            if not responsive and supervisor_running(control):
+                # A slow control filesystem can delay a heartbeat while jobs still run.
+                responsive = guest_responding(control, timeout=10, check_workspace=check_workspace)
+        except OSError as error:
+            caches = runtime_caches()
+            if (error.errno in (errno.ENOSPC, errno.EDQUOT) and len(caches) == 2
+                    and control.is_relative_to(caches[0]) and not active_invocations(control)
+                    and offload_available(caches[0].parent, caches[1].parent)):
+                # Let the harness check editors, terminals and jobs before
+                # stopping the old guest. Its next session can use the disk.
+                raise RecoveryRequired("storage_full") from error
+            raise
         alive_supervisor = supervisor_running(control)
         active = active_invocations(control)
         same_version = (control / "version").exists() and (
@@ -1685,19 +1733,21 @@ def ensure_session(scope, configuration, kernel, execution):
     # An old VM may still hold the original scratch export open. Relocate only
     # after that session has stopped, and before setup writes to the same tmpfs.
     offload_project_scratch(Path(execution["temporaryDirectory"]))
-    runtime, base, kernel = ensure_ready(scope.parent.parent, configuration, kernel)
+    runtime_scope = session_scope(scope, create=True)
+    runtime_cache = runtime_scope.parent.parent
+    runtime, base, kernel = ensure_ready(runtime_cache, configuration, kernel)
     disk = prepare_scope_disk(scope, base)
     boot_profile = hashlib.sha256(
         json.dumps([configuration["runnerHash"], str(kernel), vcpus]).encode()
     ).hexdigest()
-    cpu_hint = scope.parent.parent / ("boot-cpus-" + boot_profile)
+    cpu_hint = runtime_cache / ("boot-cpus-" + boot_profile)
     try:
         prefer_fewer_cpus = 0 <= time.time() - cpu_hint.stat().st_mtime < BOOT_CPU_HINT_TTL
     except OSError:
         prefer_fewer_cpus = False
     boot_cpus = min(vcpus, RETRY_BOOT_CPUS) if prefer_fewer_cpus else vcpus
     try:
-        return boot_session(scope, configuration, runtime, kernel, disk, execution, identity, boot_cpus)
+        return boot_session(runtime_scope, configuration, runtime, kernel, disk, execution, identity, boot_cpus)
     except StartupFailure as error:
         if error.reason != "kernel_boot_timeout" or boot_cpus <= RETRY_BOOT_CPUS:
             raise
@@ -1706,7 +1756,7 @@ def ensure_session(scope, configuration, kernel, execution):
     if execution.get("startupProgress"):
         print("ZENTRALE_STARTUP_PHASE vm_retrying_boot", file=sys.stderr, flush=True)
     control = boot_session(
-        scope, configuration, runtime, kernel, disk, execution, identity, RETRY_BOOT_CPUS,
+        runtime_scope, configuration, runtime, kernel, disk, execution, identity, RETRY_BOOT_CPUS,
     )
     try:
         cpu_hint.touch()
@@ -1802,8 +1852,9 @@ def launch_session(scope, configuration, runtime, kernel, disk, execution, ident
     if addresses:
         vfio = vfio_helpers(configuration)
         devices = vfio["inspect_devices"](addresses)
+        # Existing supervisors still hold these locks in the legacy cache.
         gpu_leases = vfio["reserve_groups"](
-            scope.parent.parent,
+            private_directory(runtime_caches()[0]),
             devices,
             {"agentId": execution["agentId"], "projectId": execution["projectId"]},
         )
@@ -1869,6 +1920,10 @@ def boot_log_tail(control):
 
 def startup_failure(scope, control):
     logs = boot_log_tail(control)
+    for directory in (control, (control / "root.qcow2").resolve().parent):
+        space = os.statvfs(directory)
+        if not space.f_bavail or (space.f_files and not space.f_favail):
+            return OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(directory))
     reason = "startup_failed"
     if (control / "balloon-unavailable").exists():
         reason = "balloon_unavailable"
@@ -1909,8 +1964,12 @@ def stage(cache, execution, configuration, kernel):
         if request.get("terminalProtocol"):
             proof = json.loads((control / "ready.json").read_text())
             request["terminalStream"] = proof.get("terminalStream") is True
-        (invocation / "command.sh").write_text(command, encoding="utf-8")
-        atomic_json(invocation / "request.json", request)
+        try:
+            (invocation / "command.sh").write_text(command, encoding="utf-8")
+            atomic_json(invocation / "request.json", request)
+        except OSError:
+            shutil.rmtree(invocation)
+            raise
     return invocation
 
 
@@ -2174,8 +2233,9 @@ def main():
         )
         with (scope / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            runtime_scope = session_scope(scope)
+            control = runtime_scope / "session"
             if action == "info":
-                control = scope / "session"
                 proof = (
                     json.loads((control / "ready.json").read_text())
                     if (control / "ready.json").exists()
@@ -2196,7 +2256,7 @@ def main():
                 )
                 return 0
             if action == "reset":
-                requests = scope / "session" / "requests"
+                requests = control / "requests"
                 if requests.is_dir() and any(
                     (job / "started").exists()
                     and not (job / "status").exists()
@@ -2215,26 +2275,24 @@ def main():
                     external.with_suffix(".partial").unlink(missing_ok=True)
             if action == "remove":
                 (scope / "identity.json").unlink(missing_ok=True)
+                if runtime_scope != scope:
+                    (runtime_scope / "identity.json").unlink(missing_ok=True)
             elif action == "reset":
-                atomic_json(
-                    scope / "identity.json",
-                    {
-                        key: execution[key]
-                        for key in (
-                            "agentId",
-                            "projectId",
-                            "workspace",
-                            "temporaryDirectory",
-                        )
-                    },
-                )
+                identity = {key: execution[key] for key in (
+                    "agentId", "projectId", "workspace", "temporaryDirectory",
+                )}
+                if execution["agentId"].startswith("project-"):
+                    identity["installationId"] = execution["installationId"]
+                atomic_json(scope / "identity.json", identity)
+                if runtime_scope != scope:
+                    atomic_json(runtime_scope / "identity.json", identity)
             print(json.dumps({"action": action, "projectFilesPreserved": True}))
             return 0
 
     if action == "run":
         invocation = Path(sys.argv[3])
-        cache = cache_directory()
-        parts = invocation.relative_to(cache).parts if invocation.is_relative_to(cache) else ()
+        cache = next((root for root in runtime_caches() if invocation.is_relative_to(root)), None)
+        parts = invocation.relative_to(cache).parts if cache else ()
         if (
             len(parts) != 5
             or parts[0] not in ("projects", "agents")
@@ -2245,6 +2303,7 @@ def main():
         ):
             raise RuntimeError("invalid MicroVM invocation path")
         try:
+            private_directory(cache, create=False)
             private_directory(invocation, create=False)
         except FileNotFoundError as error:
             raise InvocationInterrupted("generation_replaced") from error
@@ -2281,6 +2340,18 @@ if __name__ == "__main__":
         if len(sys.argv) < 2 or sys.argv[1] != "select":
             print("MicroVM unavailable: " + str(error), file=sys.stderr)
         sys.exit(UNAVAILABLE)
+    except OSError as error:
+        if len(sys.argv) >= 2 and sys.argv[1] in ("prepare", "stage") and error.errno in (errno.ENOSPC, errno.EDQUOT):
+            print(
+                "ZENTRALE_VM_STORAGE_FULL " + json.dumps({
+                    "path": error.filename or "",
+                    "quota": error.errno == errno.EDQUOT,
+                }),
+                flush=True,
+            )
+            sys.exit(STORAGE_FULL)
+        print("MicroVM setup failed: " + str(error), file=sys.stderr)
+        sys.exit(1)
     except Exception as error:
         print("MicroVM setup failed: " + str(error), file=sys.stderr)
         sys.exit(1)

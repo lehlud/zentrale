@@ -130,9 +130,44 @@ func (manager *Manager) Connect(
 	preferredMachine string,
 	excludedMachines map[string]bool,
 ) (*Connection, domain.Machine, error) {
+	return manager.connect(ctx, project, ownerID, preferredMachine, excludedMachines, false)
+}
+
+// ConnectVMFallback preserves built-in MicroVM isolation when replacing a
+// connection whose VM could not be prepared on its host filesystem.
+func (manager *Manager) ConnectVMFallback(
+	ctx context.Context, project domain.Project, ownerID, preferredMachine string, excludedMachines map[string]bool,
+) (*Connection, domain.Machine, error) {
+	return manager.connect(ctx, project, ownerID, preferredMachine, excludedMachines, true)
+}
+
+func (manager *Manager) connect(
+	ctx context.Context,
+	project domain.Project,
+	ownerID string,
+	preferredMachine string,
+	excludedMachines map[string]bool,
+	managedOnly bool,
+) (*Connection, domain.Machine, error) {
 	candidates, err := manager.projectCandidates(project)
 	if err != nil {
 		return nil, domain.Machine{}, err
+	}
+	if managedOnly {
+		eligible := candidates[:0]
+		for _, candidate := range candidates {
+			if candidate.pool == nil {
+				continue
+			}
+			machine, err := manager.candidateConfiguration(candidate)
+			if err != nil {
+				return nil, domain.Machine{}, err
+			}
+			if BuiltInMicroVMTarget(machine) {
+				eligible = append(eligible, candidate)
+			}
+		}
+		candidates = eligible
 	}
 
 	preferCandidate(candidates, preferredMachine)
@@ -175,6 +210,11 @@ func (manager *Manager) Connect(
 			attempt, cancel = context.WithTimeout(ctx, 35*time.Second)
 		}
 		connection, machine, err := manager.connectCandidate(attempt, candidate)
+		if err == nil && managedOnly {
+			if _, err = sandboxLevel(attempt, connection, machine); err != nil {
+				connection.Close()
+			}
+		}
 		cancel()
 		if err == nil {
 			return connection, machine, nil
@@ -196,6 +236,11 @@ func (manager *Manager) Connect(
 		return nil, domain.Machine{}, errors.New("no available machine: all assigned machines are excluded or reserved")
 	}
 	return nil, domain.Machine{}, fmt.Errorf("no available machine: %w", errors.Join(failures...))
+}
+
+func BuiltInMicroVMTarget(machine domain.Machine) bool {
+	return machine.MicroVMCommand == "" && (machine.Sandbox == SandboxAutomatic ||
+		machine.Sandbox == SandboxMicroVM || GPUEnabled(machine) || len(machine.Storage) > 0)
 }
 
 // Only screen TCP reachability. SSH authentication, host keys, leases and

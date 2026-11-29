@@ -79,16 +79,19 @@ with the updated runner.
 
 Git uses one checkout worker per guest vCPU within the guest process limit.
 Disks, VM artifacts and per-project scratch normally live in private directories
-under `/tmp` on the remote machine. When `/tmp` is quota-limited tmpfs and
-`/var/tmp` is a separate filesystem, the runner keeps guest disks under
-`/var/tmp/zentrale-microvm-disks-<uid>` and project scratch under
-`/var/tmp/zentrale-project-scratch-<uid>`. Existing scratch is copied before
-the runner switches its backing directory at the next cold VM start. Jobs keep
-using `/tmp/zentrale` in the guest. The runner also moves an existing disk at
-cold start. Reboots and temporary-file
-cleanup may remove temporary data. Zentrale creates a new guest when needed.
-Project files and configured storage are mounted separately
-and retained. Pool failover does not move a guest disk to another host.
+under `/tmp` on the remote machine. If `/tmp` is RAM-backed and `/var/tmp`
+is a separate writable disk filesystem, the runner puts new VM artifacts and
+session files under `/var/tmp/zentrale-microvm-runtime-<uid>` and project scratch
+under `/var/tmp/zentrale-project-scratch-<uid>`. At the next cold start it
+moves existing scratch and guest disks to disk first. Jobs keep using
+`/tmp/zentrale` in the guest. Temporary-file cleanup may remove temporary data.
+Project files and configured storage are mounted separately and retained.
+
+When a full filesystem or host quota blocks VM preparation, new work can use
+another managed MicroVM host within the assigned pool and its placement limits.
+Running work stays attached to its host. Guest disks and local scratch belong
+to that host. Single machines and pools with every eligible host out of space
+need available storage before work can start.
 Deleting a conversation preserves the project's shared VM. Removing the project
 queues cleanup of its VMs on their recorded hosts.
 
@@ -249,8 +252,8 @@ Closing the editor does not reset the guest disk.
 
 Cache paths can be changed through `ZENTRALE_VSCODE_CACHE` on the server and
 `ZENTRALE_VSCODE_SERVER_CACHE` / `ZENTRALE_VSCODE_SERVER_DATA` on SSH hosts.
-VM setup diagnostics are kept in the private runtime directory at
-`/tmp/zentrale-microvm-<uid>`.
+VM setup diagnostics are kept in the private runtime directory under
+`/tmp/zentrale-microvm-<uid>` or `/var/tmp/zentrale-microvm-runtime-<uid>`.
 
 HTTP servers started in the editor can be opened through the authenticated
 [HTTPS preview gateway](preview.md), including a frontend and API on different

@@ -1,11 +1,36 @@
 import errno
+import io
 import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import project_scratch as scratch
+
+
+class OffloadAvailabilityTests(unittest.TestCase):
+    def test_disk_backing_for_tmpfs_does_not_require_quota_options(self):
+        tmpfs = SimpleNamespace(stat=lambda: SimpleNamespace(st_dev=os.makedev(0, 14)))
+        disk = SimpleNamespace(
+            stat=lambda: SimpleNamespace(st_dev=os.makedev(8, 1)), is_dir=lambda: True,
+        )
+        other_tmpfs = SimpleNamespace(
+            stat=lambda: SimpleNamespace(st_dev=os.makedev(0, 16)), is_dir=lambda: True,
+        )
+        mountinfo = (
+            "11 1 0:14 / /tmp rw - tmpfs tmpfs rw,nosuid\n"
+            "12 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            "13 1 0:16 / /var/tmp rw - tmpfs tmpfs rw\n"
+        )
+        with (
+            patch.object(scratch.os, "access", return_value=True),
+            patch.object(scratch, "open", side_effect=lambda *_args, **_kwargs: io.StringIO(mountinfo), create=True),
+        ):
+            self.assertTrue(scratch.offload_available(tmpfs, disk))
+            self.assertFalse(scratch.offload_available(tmpfs, other_tmpfs))
+            self.assertFalse(scratch.offload_available(disk, disk))
 
 
 class ProjectScratchTests(unittest.TestCase):

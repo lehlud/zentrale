@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,13 +82,13 @@ func (engine *Engine) connectionEntry(agentID string) *agentConnection {
 }
 
 func (engine *Engine) connect(ctx context.Context, agentRecord domain.Agent) (*remote.Connection, domain.Machine, domain.Project, error) {
-	return engine.connectWithEditorCandidate(ctx, agentRecord, false)
+	return engine.connectWithEditorCandidate(ctx, agentRecord, false, nil)
 }
 
 // An editor candidate may reuse the resolved workspace only while a complete
 // readiness receipt exists. withEditorEnvironment must immediately validate its
 // fingerprint and live VM generation, or discard/reconnect it before use.
-func (engine *Engine) connectWithEditorCandidate(ctx context.Context, agentRecord domain.Agent, editorCandidate bool) (*remote.Connection, domain.Machine, domain.Project, error) {
+func (engine *Engine) connectWithEditorCandidate(ctx context.Context, agentRecord domain.Agent, editorCandidate bool, excluded map[string]bool) (*remote.Connection, domain.Machine, domain.Project, error) {
 	// A cascade can detach an old connection asynchronously. Wait only for
 	// this agent's teardown before allocating another lease with its owner ID.
 	for {
@@ -152,7 +154,8 @@ func (engine *Engine) connectWithEditorCandidate(ctx context.Context, agentRecor
 			entry.mutex.Unlock()
 			locked = false
 			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-			alive := retainError == nil && engine.canReuseConnection(probe, snapshot, projectKey, preferredMachine)
+			eligible := !excluded[snapshot.machine.ID] && (len(excluded) == 0 || remote.BuiltInMicroVMTarget(snapshot.machine))
+			alive := eligible && retainError == nil && engine.canReuseConnection(probe, snapshot, projectKey, preferredMachine)
 			cancel()
 			if retained != nil {
 				retained.Close()
@@ -176,7 +179,11 @@ func (engine *Engine) connectWithEditorCandidate(ctx context.Context, agentRecor
 
 		reused := entry.connection != nil
 		if entry.connection == nil {
-			connection, machine, err := engine.Remote.Connect(ctx, project, agentRecord.ID, preferredMachine, nil)
+			connect := engine.Remote.Connect
+			if len(excluded) > 0 {
+				connect = engine.Remote.ConnectVMFallback
+			}
+			connection, machine, err := connect(ctx, project, agentRecord.ID, preferredMachine, excluded)
 			if err != nil {
 				return nil, machine, project, &ProjectConnectionError{Cause: err}
 			}
@@ -372,10 +379,45 @@ func (engine *Engine) prepareAgentConnection(ctx context.Context, agentID string
 // Keep the typed failure until the retry decision; the public diagnostics use
 // strings and must not be used to classify authentication or permission errors.
 func (engine *Engine) checkAgentConnectionAttempt(ctx context.Context, record domain.Agent, reuseSources bool) (domain.MachineConnectionCheck, error) {
+	placement := vmStorageFailover{}
+	for {
+		result, err := engine.checkAgentConnectionOnMachine(ctx, record, reuseSources, placement.excluded)
+		if !placement.retry(ctx, result.Sandbox.MachineID, err) {
+			return result, placement.result(err)
+		}
+	}
+}
+
+type vmStorageFailover struct {
+	excluded map[string]bool
+	failures []error
+}
+
+func (placement *vmStorageFailover) retry(ctx context.Context, machineID string, err error) bool {
+	var capacity *remote.VMStorageFull
+	if ctx.Err() != nil || !strings.Contains(machineID, "/") || placement.excluded[machineID] || !errors.As(err, &capacity) {
+		return false
+	}
+	if placement.excluded == nil {
+		placement.excluded = make(map[string]bool)
+	}
+	placement.excluded[machineID] = true
+	placement.failures = append(placement.failures, fmt.Errorf("%s: %w", machineID, err))
+	return true
+}
+
+func (placement *vmStorageFailover) result(err error) error {
+	if len(placement.failures) == 0 || err == nil {
+		return err
+	}
+	return errors.Join(append(placement.failures, err)...)
+}
+
+func (engine *Engine) checkAgentConnectionOnMachine(ctx context.Context, record domain.Agent, reuseSources bool, excluded map[string]bool) (domain.MachineConnectionCheck, error) {
 	agentID := record.ID
 	engine.reportConnectionPhase(ctx, agentID, "connecting")
 	connectContext, cancelConnect := context.WithTimeout(ctx, 3*time.Minute)
-	connection, machine, project, err := engine.connect(connectContext, record)
+	connection, machine, project, err := engine.connectWithEditorCandidate(connectContext, record, false, excluded)
 	cancelConnect()
 	if err != nil {
 		return domain.MachineConnectionCheck{Error: err.Error(), HostKey: remote.HostKeyChallenge(err)}, err
@@ -399,7 +441,7 @@ func (engine *Engine) checkAgentConnectionAttempt(ctx context.Context, record do
 				engine.setRunState(agentID, "connecting", nil)
 				connection.Close()
 				reconnectContext, cancel := context.WithTimeout(ctx, 3*time.Minute)
-				connection, machine, project, err = engine.connect(reconnectContext, record)
+				connection, machine, project, err = engine.connectWithEditorCandidate(reconnectContext, record, false, excluded)
 				cancel()
 				if err != nil {
 					return domain.MachineConnectionCheck{Error: err.Error(), HostKey: remote.HostKeyChallenge(err)}, err

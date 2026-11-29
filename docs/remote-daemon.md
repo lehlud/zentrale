@@ -57,11 +57,13 @@ Exactly one machine or one pool is assigned to a project. VM identity combines
 the Zentrale installation, project and physical host. Conversations on the same
 project and host share one guest; a pool may hold guests on several hosts.
 VM disks, downloaded runtime artifacts and scratch normally use private `/tmp`
-storage. On hosts with quota-limited tmpfs and a separate `/var/tmp` filesystem,
-guest disks and project scratch use private backing directories on `/var/tmp`.
-Ordinary idle shutdown preserves the disk. Remote reboot or `/tmp` cleanup may
-discard it, and the next use builds a fresh guest. Project files and explicitly
-configured storage are separate mounts.
+storage. When `/tmp` is RAM-backed and `/var/tmp` is on a separate writable disk
+filesystem, new sessions use private storage on `/var/tmp`. Existing VMs move
+their data when their previous session has stopped. Ordinary idle shutdown
+preserves the disk. If a host runs out of space during preparation, Zentrale
+can place new work on another eligible pool member. Running work remains on its
+original host. Project files and explicitly configured storage are separate
+mounts.
 
 The authenticated user resets project VMs from the project's three-dot menu.
 Agents cannot reset them, gain terminal-only sudo privileges or request host

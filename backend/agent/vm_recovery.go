@@ -29,13 +29,18 @@ func (engine *Engine) RecoverVM(
 	if err != nil {
 		return err
 	}
-	if reason == "unresponsive" {
+	protectActive := reason == "unresponsive" || reason == "storage_full"
+	var busy error = &remote.VMHealthPending{}
+	if reason == "storage_full" {
+		busy = &remote.VMStorageFull{Path: "/tmp"}
+	}
+	if protectActive {
 		terminal, err := engine.Store.HasTerminalAttachment(owner.ProjectID, machine.ID)
 		if err != nil {
 			return err
 		}
 		if terminal || engine.Editors.HasActiveExcept(family, machine.ID, execution.EditorSessionID) {
-			return &remote.VMHealthPending{}
+			return busy
 		}
 	}
 	machines := make(map[string]string, len(family))
@@ -57,10 +62,10 @@ func (engine *Engine) RecoverVM(
 	for _, running := range engine.jobs {
 		running.mu.Lock()
 		if family[running.job.AgentID] && running.job.MachineID == machine.ID && running.sandbox == remote.SandboxMicroVM {
-			if reason == "unresponsive" {
+			if protectActive {
 				running.mu.Unlock()
 				engine.mu.Unlock()
-				return &remote.VMHealthPending{}
+				return busy
 			}
 			running.terminationReason = "the managed environment was automatically recovered; saved files and installed packages were retained"
 			interrupted = append(interrupted, running)

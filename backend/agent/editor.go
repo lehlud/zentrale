@@ -71,6 +71,17 @@ func (engine *Engine) StartEditor(ctx context.Context, projectID, agentID string
 // existing project, agent and VM activity guards until use returns. Terminal
 // callers deliberately keep use running until the PTY has been closed.
 func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agentID string, use func(context.Context, *remote.Connection, domain.Machine, domain.Project, remote.EditorTarget) (domain.EditorSession, error)) (domain.EditorSession, error) {
+	placement := vmStorageFailover{}
+	for {
+		var machineID string
+		session, err := engine.withEditorEnvironmentOnMachine(ctx, projectID, agentID, placement.excluded, &machineID, use)
+		if !placement.retry(ctx, machineID, err) {
+			return session, placement.result(err)
+		}
+	}
+}
+
+func (engine *Engine) withEditorEnvironmentOnMachine(ctx context.Context, projectID, agentID string, excluded map[string]bool, failedMachine *string, use func(context.Context, *remote.Connection, domain.Machine, domain.Project, remote.EditorTarget) (domain.EditorSession, error)) (domain.EditorSession, error) {
 	remote.ReportStartupPhase(ctx, "selecting_environment")
 	started, phaseStarted := time.Now(), time.Now()
 	phaseTimes := map[string]int64{}
@@ -168,13 +179,17 @@ func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agen
 	remote.ReportStartupPhase(ctx, "connecting")
 
 	if selected.ID != "" {
-		connection, machine, project, err = engine.connectWithEditorCandidate(ctx, selected, true)
+		connection, machine, project, err = engine.connectWithEditorCandidate(ctx, selected, true, excluded)
 	} else {
 		owner := "ide-prepare:" + scope + ":" + NewID()
 		leaseOwner = owner
 		defer engine.Remote.Release(owner)
 
-		connection, machine, err = engine.Remote.Connect(ctx, project, owner, "", nil)
+		connect := engine.Remote.Connect
+		if len(excluded) > 0 {
+			connect = engine.Remote.ConnectVMFallback
+		}
+		connection, machine, err = connect(ctx, project, owner, "", excluded)
 		if err == nil {
 			project, err = engine.Remote.ResolveProject(ctx, connection, machine, project)
 			if err != nil {
@@ -200,7 +215,7 @@ func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agen
 			if reconnect {
 				ready = false // A readiness proof belongs to the old transport.
 				connection.Close()
-				connection, machine, project, err = engine.connect(ctx, selected)
+				connection, machine, project, err = engine.connectWithEditorCandidate(ctx, selected, false, excluded)
 				if err != nil {
 					return domain.EditorSession{}, err
 				}
@@ -239,7 +254,8 @@ func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agen
 		}
 		mark("workspace")
 
-		status = remote.InspectSandbox(ctx, connection, machine)
+		var preparationError error
+		status, preparationError = remote.InspectSandboxWithError(ctx, connection, machine)
 		mark("sandbox_inspection")
 		preparedBootID := ""
 		if status.Error == "" && status.Level == remote.SandboxMicroVM && machine.MicroVMCommand == "" {
@@ -255,6 +271,7 @@ func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agen
 			})
 			if err != nil {
 				status.Error = err.Error()
+				preparationError = err
 			} else {
 				preparedBootID = stringArg(proof, "bootId")
 			}
@@ -266,6 +283,10 @@ func (engine *Engine) withEditorEnvironment(ctx context.Context, projectID, agen
 		}
 
 		if status.Error != "" {
+			*failedMachine = machine.ID
+			if preparationError != nil {
+				return domain.EditorSession{}, preparationError
+			}
 			return domain.EditorSession{}, errors.New(status.Error)
 		}
 

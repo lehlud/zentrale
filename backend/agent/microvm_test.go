@@ -10,9 +10,126 @@ import (
 	"testing"
 
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/internal/testssh"
 	"github.com/lehlud/zentrale/providers"
 	"github.com/lehlud/zentrale/remote"
 )
+
+func TestFullMicroVMHostFallsBackBeforeStartingWork(t *testing.T) {
+	for _, entryPoint := range []string{"connection", "job", "editor"} {
+		t.Run(entryPoint, func(t *testing.T) {
+			var peers []*testssh.Server
+			t.Cleanup(func() {
+				for _, peer := range peers {
+					peer.Close()
+				}
+			})
+			engine, record := testEngine(t, nil)
+			var project domain.Project
+			if err := engine.Store.Load("project", record.ProjectID, &project); err != nil {
+				t.Fatal(err)
+			}
+			worker, err := engine.Remote.Connector.Machine(project.MachineIDs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool := domain.Pool{
+				ID: "vm-pool", MaxMachines: 2, SharedHome: true,
+				WorkspaceRoot: "/srv/projects", KeyID: worker.KeyID,
+			}
+			var fullAttempts, successfulAttempts atomic.Int32
+			for _, id := range []string{"full", "host-only", "available"} {
+				peer, err := testssh.StartWithCommandHandler(func(command string, input io.Reader, stdout, stderr io.Writer) int {
+					if id == "host-only" {
+						t.Errorf("placement reached a weaker sandbox: %s", id)
+						return 1
+					}
+					plain := strings.ReplaceAll(command, `'"'"'`, `'`)
+					switch {
+					case strings.Contains(plain, "test -c /dev/kvm"):
+						fmt.Fprintln(stdout, "microvm")
+					case strings.Contains(plain, " 'prepare'"), strings.Contains(plain, " 'stage'"):
+						_, _ = io.Copy(io.Discard, input)
+						if id == "full" {
+							fullAttempts.Add(1)
+							fmt.Fprintln(stdout, `ZENTRALE_VM_STORAGE_FULL {"path":"/tmp/health.request"}`)
+							return 79
+						}
+						if strings.Contains(plain, " 'stage'") {
+							if entryPoint == "job" {
+								successfulAttempts.Add(1)
+							}
+							fmt.Fprintln(stdout, "/var/tmp/test/requests/0123456789abcdef0123456789abcdef")
+						} else {
+							successfulAttempts.Add(1)
+							fmt.Fprintln(stdout, `{"bootId":"replacement"}`)
+						}
+					case strings.Contains(plain, " 'reset'"),
+						strings.Contains(plain, " 'run'") && (id == "full" || entryPoint == "job"):
+						t.Errorf("unexpected VM action for %s", id)
+						return 1
+					case strings.Contains(plain, " 'stop'"):
+						fmt.Fprintln(stdout, `{"action":"stop"}`)
+					}
+					return 0
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				peers = append(peers, peer)
+				trustPoolTestPeer(t, engine, peer)
+				sandbox := remote.SandboxAutomatic
+				if id == "host-only" {
+					sandbox = remote.SandboxDisabled
+				}
+				pool.Machines = append(pool.Machines, domain.Machine{
+					ID: id, Name: id, Host: peer.Host, Port: peer.Port, User: worker.User, KeyID: worker.KeyID, Sandbox: sandbox,
+				})
+			}
+			if err := engine.Store.Save("pool", pool.ID, "", pool); err != nil {
+				t.Fatal(err)
+			}
+			project.MachineIDs, project.PoolIDs = nil, []string{pool.ID}
+			if err := engine.Store.Save("project", project.ID, "", project); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx := context.Background()
+			switch entryPoint {
+			case "connection":
+				result := engine.CheckAgentConnection(ctx, record.ID)
+				if !result.Connected || result.Sandbox.MachineID != "vm-pool/available" {
+					t.Fatalf("connection did not recover: %+v", result)
+				}
+			case "job":
+				prepared, err := engine.prepareJobExecution(ctx, record, &executionRequest{Command: "echo once"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer prepared.connection.Close()
+				defer prepared.release()
+				if prepared.machine.ID != "vm-pool/available" {
+					t.Fatalf("job prepared on %s", prepared.machine.ID)
+				}
+			case "editor":
+				_, err := engine.withEditorEnvironment(ctx, project.ID, record.ID, func(
+					_ context.Context, _ *remote.Connection, machine domain.Machine, _ domain.Project, _ remote.EditorTarget,
+				) (domain.EditorSession, error) {
+					if machine.ID != "vm-pool/available" {
+						t.Errorf("editor prepared on %s", machine.ID)
+					}
+					return domain.EditorSession{}, nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if fullAttempts.Load() != 1 || successfulAttempts.Load() != 1 {
+				t.Fatalf("got %d full and %d successful attempts", fullAttempts.Load(), successfulAttempts.Load())
+			}
+		})
+	}
+}
 
 func TestFedoraInstallAcceptsNamesButRejectsOptionsAndShellInput(t *testing.T) {
 	command, err := fedoraInstallCommand(map[string]any{
