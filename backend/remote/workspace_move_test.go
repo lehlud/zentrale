@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,6 +88,95 @@ func TestWorkspaceMoveChecksArchiveProcessExit(t *testing.T) {
 	var failure *DaemonExitError
 	if !errors.As(err, &failure) || failure.Code != 23 {
 		t.Fatalf("sender failure was lost: %v", err)
+	}
+}
+
+func TestWorkspaceMovePrefersDirectTransferInEitherDirection(t *testing.T) {
+	connector, _ := daemonTestConnector(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	connection, err := connector.Dial(ctx, "daemon-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	for _, route := range []struct{ name, source, destination, want string }{
+		{"source connects", "", "127.0.0.1", "direct"},
+		{"destination connects", "127.0.0.1", "fe80::1", "direct"},
+		{"peers unreachable", "fe80::1", "fe80::1", "relay"},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "transfer")
+			transport, err := transferMoveArchive(ctx, connection, connection, "printf 'project archive'", "cat >"+Quote(file), route.source, route.destination)
+			if err != nil || transport != route.want {
+				t.Fatalf("transfer used %q, expected %q: %v", transport, route.want, err)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil || string(data) != "project archive" {
+				t.Fatal("archive changed in transit", err)
+			}
+		})
+	}
+	t.Run("archive error", func(t *testing.T) {
+		transport, err := transferMoveArchive(ctx, connection, connection, "printf 'partial archive'; exit 23", "cat >/dev/null", "127.0.0.1", "127.0.0.1")
+		if transport != "direct" || !moveArchiveFailed(err) || !strings.Contains(err.Error(), "status 23") {
+			t.Fatalf("direct archive failure was lost or retried: %s %v", transport, err)
+		}
+	})
+}
+
+func TestWorkspaceMoveDirectEndpointAuthenticatesPeerBeforeRunningArchive(t *testing.T) {
+	connector, _ := daemonTestConnector(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	connection, err := connector.Dial(ctx, "daemon-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	settings, err := movePeerCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "archive")
+	settings.Mode, settings.Command = "receive", "cat >"+Quote(output)
+	listener, err := startMovePeer(ctx, connection, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port, err := readMovePeerReady(ctx, listener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Port, err = strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Mode, settings.Command, settings.PrivateKey, settings.Host = "send", "printf valid", "", "127.0.0.1"
+	invalid := settings
+	invalid.Secret = strings.Repeat("00", 32)
+	peer, err := startMovePeer(ctx, connection, invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if _, err := readMovePeerReady(ctx, peer); err == nil {
+		t.Fatal("unauthenticated transfer was admitted")
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the archive ran before peer authentication", err)
+	}
+	valid, err := startMovePeer(ctx, connection, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer valid.Close()
+	if line, err := readMovePeerReady(ctx, valid); err != nil || line != "ready" {
+		t.Fatal("valid peer did not connect", line, err)
+	}
+	if first, second := waitMovePeers(ctx, valid, listener); first != nil || second != nil {
+		t.Fatal("valid transfer failed", first, second)
 	}
 }
 

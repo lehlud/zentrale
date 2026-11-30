@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -37,16 +38,42 @@ func MoveDirectoryState(ctx context.Context, conn *Connection, operation, projec
 	return strings.TrimSpace(output), err
 }
 
-// TransferWorkspace streams the archive over the two existing SSH transports.
-// The final rename is allowed only after the sender and receiver both succeed.
+// TransferWorkspace attempts a direct encrypted stream in either direction.
+// Publish only after both archive processes have completed successfully.
 func TransferWorkspace(ctx context.Context, source, destination *Connection, projectID, from, to, token, id string) error {
-	if err := transferMoveStream(ctx, source, destination,
-		workspaceMoveCommand("pack", projectID, from, token, id),
-		workspaceMoveCommand("extract", projectID, to, token, id)); err != nil {
+	sender := workspaceMoveCommand("pack", projectID, from, token, id)
+	recipient := workspaceMoveCommand("extract", projectID, to, token, id)
+	transport, err := transferMoveArchive(ctx, source, destination, sender, recipient, movePeerHost(source), movePeerHost(destination))
+	if err != nil {
 		return err
 	}
-	_, err := MoveDirectoryState(ctx, destination, "publish", projectID, to, token, id)
+	_, err = MoveDirectoryState(ctx, destination, "publish", projectID, to, token, id)
+	if err == nil {
+		slog.Info("project transfer published", "project", projectID, "transfer", id, "transport", transport)
+	}
 	return err
+}
+
+func transferMoveArchive(ctx context.Context, source, destination *Connection, sender, recipient, sourceHost, destinationHost string) (string, error) {
+	for _, direction := range []struct {
+		listener, client                                 *Connection
+		listenMode, host, listenerCommand, clientCommand string
+	}{
+		{destination, source, "receive", destinationHost, recipient, sender},
+		{source, destination, "send", sourceHost, sender, recipient},
+	} {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if direction.host == "" {
+			continue
+		}
+		handled, err := directMoveStream(ctx, direction.listener, direction.client, direction.listenMode, direction.host, direction.listenerCommand, direction.clientCommand)
+		if handled {
+			return "direct", err
+		}
+	}
+	return "relay", transferMoveStream(ctx, source, destination, sender, recipient)
 }
 
 func transferMoveStream(ctx context.Context, source, destination *Connection, sender, recipient string) error {
