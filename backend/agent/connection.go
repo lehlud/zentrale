@@ -179,6 +179,9 @@ func (engine *Engine) connectWithEditorCandidate(ctx context.Context, agentRecor
 
 		reused := entry.connection != nil
 		if entry.connection == nil {
+			if ctx.Value(agentConnectionProgress{}) != nil {
+				engine.reportConnectionPhase(ctx, agentRecord.ID, "connecting")
+			}
 			connect := engine.Remote.Connect
 			if len(excluded) > 0 {
 				connect = engine.Remote.ConnectVMFallback
@@ -286,6 +289,7 @@ func (engine *Engine) CheckAgentConnection(ctx context.Context, agentID string) 
 }
 
 type manualConnectionCheck struct{}
+type agentConnectionProgress struct{}
 
 func (engine *Engine) reportConnectionPhase(ctx context.Context, agentID, phase string) {
 	if ctx.Value(manualConnectionCheck{}) == nil {
@@ -415,8 +419,8 @@ func (placement *vmStorageFailover) result(err error) error {
 
 func (engine *Engine) checkAgentConnectionOnMachine(ctx context.Context, record domain.Agent, reuseSources bool, excluded map[string]bool) (domain.MachineConnectionCheck, error) {
 	agentID := record.ID
-	engine.reportConnectionPhase(ctx, agentID, "connecting")
-	connectContext, cancelConnect := context.WithTimeout(ctx, 3*time.Minute)
+	withProgress := context.WithValue(ctx, agentConnectionProgress{}, true)
+	connectContext, cancelConnect := context.WithTimeout(withProgress, 3*time.Minute)
 	connection, machine, project, err := engine.connectWithEditorCandidate(connectContext, record, false, excluded)
 	cancelConnect()
 	if err != nil {
@@ -428,9 +432,7 @@ func (engine *Engine) checkAgentConnectionOnMachine(ctx context.Context, record 
 		}
 	}()
 	if reuseSources {
-		engine.setRunState(agentID, "checking_ready", nil)
 		if status, ok := engine.reuseReadyConnection(ctx, record, connection, machine, project); ok {
-			engine.setRunState(agentID, "ready", nil)
 			return domain.MachineConnectionCheck{Connected: true, Sandbox: status}, nil
 		}
 		if entry := engine.connectionEntry(record.ID); entry != nil {
@@ -438,9 +440,8 @@ func (engine *Engine) checkAgentConnectionOnMachine(ctx context.Context, record 
 			reconnect := entry.connection == nil
 			entry.mutex.Unlock()
 			if reconnect {
-				engine.setRunState(agentID, "connecting", nil)
 				connection.Close()
-				reconnectContext, cancel := context.WithTimeout(ctx, 3*time.Minute)
+				reconnectContext, cancel := context.WithTimeout(withProgress, 3*time.Minute)
 				connection, machine, project, err = engine.connectWithEditorCandidate(reconnectContext, record, false, excluded)
 				cancel()
 				if err != nil {

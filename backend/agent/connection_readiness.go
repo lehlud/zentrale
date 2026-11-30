@@ -241,19 +241,28 @@ from pathlib import Path
 p=json.load(sys.stdin)
 agent,project=p['agentId'],p['projectId']
 assert all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',v) for v in (agent,project))
-root=Path('/tmp')/('zentrale-microvm-'+str(os.getuid()))
+uid=os.getuid()
+local=os.environ.get('ZENTRALE_LOCAL_VM_ROOT')
+roots=(Path(local)/'runtime',) if local else (
+ Path('/tmp')/('zentrale-microvm-'+str(uid)),
+ Path('/var/tmp')/('zentrale-microvm-runtime-'+str(uid)),
+)
 if agent.startswith('project-'):
  installation=p['installationId']
  assert re.fullmatch(r'[a-f0-9]{32}',installation)
- scopes=root/'projects'
- scope=scopes/hashlib.sha256((installation+'\0'+project).encode()).hexdigest()
+ group,key='projects',installation+'\0'+project
 else:
- scopes=root/'agents'
- scope=scopes/hashlib.sha256((project+'\0'+agent).encode()).hexdigest()
-control=scope/'session'
-for directory in (root,scopes,scope,control):
+ group,key='agents',project+'\0'+agent
+scopes=[root/group/hashlib.sha256(key.encode()).hexdigest() for root in roots]
+def present(path):
+ try: path.lstat()
+ except FileNotFoundError: return False
+ return True
+def private_dir(directory):
  s=directory.lstat()
- assert stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid() and not s.st_mode&0o077
+ assert stat.S_ISDIR(s.st_mode) and s.st_uid==uid and not s.st_mode&0o077
+def verify_scope(scope):
+ for directory in (scope.parent.parent,scope.parent,scope): private_dir(directory)
 def read(directory,name):
  fd=os.open(str(directory/name),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
  with os.fdopen(fd,'rb') as f:
@@ -261,11 +270,24 @@ def read(directory,name):
   data=f.read(65537)
   assert len(data)<=65536
   return data
-lock=os.open(str(scope/'lock'),os.O_RDONLY|os.O_NOFOLLOW)
+# The runner retains the legacy lifecycle lock when its session moves to disk.
+scope=next(candidate for candidate in scopes if present(candidate))
+verify_scope(scope)
+lock=os.open(str(scope/'lock'),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
 temporary=None
 try:
+ assert stat.S_ISREG(os.fstat(lock).st_mode)
  fcntl.flock(lock,fcntl.LOCK_EX)
  assert json.loads(read(scope,'identity.json'))==p
+ sessions=[candidate for candidate in scopes if present(candidate/'session')]
+ if not sessions: raise FileNotFoundError('MicroVM session is missing')
+ assert len(sessions)==1
+ active=sessions[0]
+ if active!=scope:
+  verify_scope(active)
+  assert json.loads(read(active,'identity.json'))==p
+ control=active/'session'
+ private_dir(control)
  assert not (control/'stopped').exists() and not (control/'stop').exists()
  reference=json.loads(read(control,'supervisor.pid'))
  pid=int(reference['pid']) if isinstance(reference,dict) else int(reference)

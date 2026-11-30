@@ -65,13 +65,22 @@ func TestReadinessWarmTurnsSkipPreparationButExplicitChecksDoNot(t *testing.T) {
 	if initialPrepare != 1 || initialProbe != 1 {
 		t.Fatal("cold path did not establish readiness", initialPrepare, initialProbe)
 	}
+	engine.setRunState(record.ID, "tools", nil)
+	events, unsubscribe := engine.Subscribe()
+	defer unsubscribe()
 	for i := 0; i < 3; i++ {
 		if err := engine.requireConnection(ctx, record.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if prepares.Load() != initialPrepare || stages.Load() != initialStage || probes.Load() != initialProbe+3 || engine.RunState(record.ID).Phase != "ready" {
+	if prepares.Load() != initialPrepare || stages.Load() != initialStage || probes.Load() != initialProbe+3 || engine.RunState(record.ID).Phase != "tools" {
 		t.Fatal("warm turns repeated setup", prepares.Load(), stages.Load(), probes.Load(), engine.RunState(record.ID))
+	}
+	for len(events) > 0 {
+		event := <-events
+		if event.Type == "agent_run" && event.AgentID == record.ID {
+			t.Fatalf("warm validation published a startup phase: %s", event.Data)
+		}
 	}
 	openWorkspace := func(agentID string) error {
 		_, err := engine.withEditorEnvironment(ctx, project.ID, agentID, func(ctx context.Context, connection *remote.Connection, machine domain.Machine, resolved domain.Project, target remote.EditorTarget) (domain.EditorSession, error) {

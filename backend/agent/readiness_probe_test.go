@@ -27,6 +27,7 @@ class Protocol(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
   self.root=Path(self.tmp.name)
+  self.disk=self.root/'var-tmp'; self.disk.mkdir()
   self.identity={'agentId':'agent','projectId':'project','workspace':'/workspace','temporaryDirectory':'/tmp/zentrale-agent'}
   cache=self.root/('zentrale-microvm-'+str(os.getuid()))
   self.scope=cache/'agents'/hashlib.sha256(b'project\0agent').hexdigest()
@@ -55,10 +56,16 @@ class Protocol(unittest.TestCase):
   temporary.write_text(json.dumps(value)); os.replace(temporary,directory/name)
  def run_probe(self,identity=None,timeout=False):
   script=probe.replace("Path('/tmp')",'Path('+repr(str(self.root))+')')
+  script=script.replace("Path('/var/tmp')",'Path('+repr(str(self.disk))+')')
   if timeout: script=script.replace('time.monotonic()+5','time.monotonic()+0.1')
   output=io.StringIO()
-  with patch('sys.stdin',io.StringIO(json.dumps(identity or self.identity))),contextlib.redirect_stdout(output): exec(script,{})
+  with patch.dict(os.environ,{'ZENTRALE_LOCAL_VM_ROOT':''}),patch('sys.stdin',io.StringIO(json.dumps(identity or self.identity))),contextlib.redirect_stdout(output): exec(script,{})
   return output.getvalue().strip()
+ def disk_scope(self):
+  cache=self.disk/('zentrale-microvm-runtime-'+str(os.getuid()))
+  group=cache/self.scope.parent.name
+  for directory in (cache,group): directory.mkdir(mode=0o700)
+  return group/self.scope.name
  def test_nonce_and_generation(self):
   first=self.run_probe(); self.assertEqual(len(first),64)
   self.assertEqual(first,self.run_probe())
@@ -66,6 +73,27 @@ class Protocol(unittest.TestCase):
   second=self.run_probe(); self.assertNotEqual(first,second)
   (self.control/'version').write_text('changed-runner-version')
   self.assertNotEqual(second,self.run_probe())
+ def test_disk_runtime_scope(self):
+  generation=self.run_probe()
+  target=self.disk_scope()
+  os.replace(self.scope,target)
+  self.scope=target
+  self.control=target/'session'
+  self.assertEqual(self.run_probe(),generation)
+ def test_disk_session_uses_legacy_scope_lock(self):
+  generation=self.run_probe()
+  target=self.disk_scope(); target.mkdir(mode=0o700)
+  self.write(target,'identity.json',self.identity)
+  os.replace(self.control,target/'session')
+  self.control=target/'session'
+  self.assertFalse((target/'lock').exists())
+  self.assertEqual(self.run_probe(),generation)
+  self.write(target,'identity.json',dict(self.identity,workspace='/other'))
+  with self.assertRaises(AssertionError): self.run_probe()
+ def test_two_session_directories_are_not_reused(self):
+  target=self.disk_scope(); target.mkdir(mode=0o700)
+  (target/'session').mkdir(mode=0o700)
+  with self.assertRaises(AssertionError): self.run_probe()
  def test_stop_and_disconnect(self):
   (self.control/'stopped').touch()
   with self.assertRaises(AssertionError): self.run_probe()
