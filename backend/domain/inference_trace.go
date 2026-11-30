@@ -26,6 +26,7 @@ type InferenceTrace struct {
 	EstimatedToolTokens         int                `json:"estimatedToolTokens"`
 	EstimatedConversationTokens int                `json:"estimatedConversationTokens"`
 	EstimatedRuntimeTokens      int                `json:"estimatedRuntimeTokens"`
+	RepeatedToolObservation     bool               `json:"repeatedToolObservation,omitempty"`
 	PreviousTraceID             string             `json:"previousTraceId"`
 	PrefixChange                string             `json:"prefixChange"`
 	SharedMessages              int                `json:"sharedMessages"`

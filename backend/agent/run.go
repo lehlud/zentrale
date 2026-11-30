@@ -159,7 +159,9 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		} else {
 			system, tools = engine.buildSystemPrompt(agentRecord), engine.agentToolsForModel(configuration.Model)
 		}
-		agentRecord, messages, err := engine.prepareContext(roundContext, agentRecord, configuration, false, estimatedPromptTokens(system, tools))
+		observation := projectObservationFeedback(turnContext)
+		overhead := estimatedPromptTokens(system, tools) + estimatedMessageTokens(observation)
+		agentRecord, messages, err := engine.prepareContext(roundContext, agentRecord, configuration, false, overhead)
 		if errors.Is(err, errConversationModelChanged) {
 			continue
 		}
@@ -184,6 +186,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 			continue
 		}
 
+		messages = append(messages, observation...)
 		result, assistant, err := engine.completeVisible(roundContext, agentID, providers.Request{
 			Config:         configuration.Provider,
 			ReasoningLevel: configuration.ReasoningLevel,
@@ -324,6 +327,9 @@ func (engine *Engine) executeCalls(
 
 		if err := engine.persistMessage(message, changes, activities); err != nil {
 			return err
+		}
+		if len(changes) > 0 {
+			resetProjectObservations(ctx)
 		}
 
 		var connectionFailure *ProjectConnectionError

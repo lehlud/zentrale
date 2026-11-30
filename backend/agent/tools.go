@@ -149,7 +149,9 @@ func (engine *Engine) dispatch(ctx context.Context, agentRecord domain.Agent, ca
 	switch policy.Review {
 	case reviewRequired, reviewReadSnapshot:
 		if policy.Review == reviewReadSnapshot {
-			return engine.approvedRead(ctx, agentRecord, request.Arguments, request.Justification, request.Network)
+			result, err := engine.approvedRead(ctx, agentRecord, request.Arguments, request.Justification, request.Network)
+			observeProjectToolResult(ctx, request.Action, result)
+			return result, err
 		}
 		if _, err := engine.approve(ctx, agentRecord, request); err != nil {
 			return nil, err
@@ -161,7 +163,9 @@ func (engine *Engine) dispatch(ctx context.Context, agentRecord domain.Agent, ca
 		return nil, errors.New("invalid tool review policy")
 	}
 
-	return engine.runTool(ctx, agentRecord, request)
+	result, err := engine.runTool(ctx, agentRecord, request)
+	observeProjectToolResult(ctx, request.Action, result)
+	return result, err
 }
 
 func decodeInteraction(call providers.Call) (interaction, error) {

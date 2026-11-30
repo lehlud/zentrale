@@ -9,9 +9,10 @@ import (
 
 type toolFeedbackKey struct{}
 type toolFeedback struct {
-	mutex       sync.Mutex
-	fingerprint [32]byte
-	count       int
+	mutex        sync.Mutex
+	fingerprint  [32]byte
+	count        int
+	observations projectObservations
 }
 
 func withToolFeedback(ctx context.Context) context.Context {

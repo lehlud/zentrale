@@ -92,6 +92,9 @@ func (engine *Engine) meteredInference(ctx context.Context, agentID, purpose str
 	})))}
 	for _, message := range request.Messages {
 		prefix.messages = append(prefix.messages, sha256.Sum256([]byte(JSON([]any{message.Role, message.Content, message.Wire, message.CallID, message.ToolName, message.Attachments}))))
+		if message.Role == "context" && message.Content == projectObservationNotice {
+			trace.RepeatedToolObservation = true
+		}
 		cost := estimatedMessageTokens([]domain.Message{message})
 		if message.Role == "context" && strings.HasPrefix(message.Content, "Harness runtime") {
 			trace.EstimatedRuntimeTokens += cost
