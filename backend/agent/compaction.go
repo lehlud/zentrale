@@ -64,7 +64,7 @@ func (engine *Engine) summarizeTranscript(
 	remaining := transcript
 	summary := ""
 
-	for remaining != "" {
+	for fragmentNumber := 1; remaining != ""; fragmentNumber++ {
 		// ContextWindow is measured in tokens; fragment lengths are UTF-8 bytes.
 		// Reserve space for the cumulative summary, instructions and the response.
 		// Leave room for feedback if the model needs to repair its summary.
@@ -73,7 +73,7 @@ func (engine *Engine) summarizeTranscript(
 
 		next, err := engine.summarizeFragment(ctx, agentRecord, configuration, spec, summary, fragment)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("transcript fragment %d: %w", fragmentNumber, err)
 		}
 
 		summary = next

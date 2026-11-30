@@ -71,3 +71,28 @@ func TestJSONResponsesAndHTTPFailuresRemainDistinct(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderBadRequestDisplaysContextCategoryWithoutResponseText(t *testing.T) {
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"typed router error", `{"error":{"code":400,"message":"private input","metadata":{"error_type":"context_length_exceeded"}}}`, "context length exceeded"},
+		{"router message", `{"error":{"code":400,"message":"This model's maximum context length is 4096 tokens. private input"}}`, "context length exceeded"},
+		{"text code", `{"error":{"code":"context_length_exceeded","message":"private input"}}`, "context length exceeded"},
+		{"unknown bad request", `{"error":{"code":"private input","param":"private input","message":"private input"}}`, "bad request"},
+		{"typed policy decision", `{"error":{"code":"cyber_policy","message":"maximum context length private input"}}`, "cyber_policy"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			failure := providerHTTPFailure(&http.Response{
+				StatusCode: http.StatusBadRequest,
+				Body:       io.NopCloser(strings.NewReader(test.body)),
+			})
+			if message := failure.Error(); !strings.Contains(message, test.want) || strings.Contains(message, "private input") {
+				t.Fatalf("unexpected diagnostic: %q", message)
+			}
+			if temporaryProviderFailure(failure) || IsCyberPolicyError(failure) != (test.want == "cyber_policy") {
+				t.Fatalf("bad request changed retry or policy classification: %v", failure)
+			}
+		})
+	}
+}

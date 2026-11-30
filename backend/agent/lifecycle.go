@@ -298,7 +298,7 @@ func (engine *Engine) runAgent(ctx context.Context, agentID string, cancel conte
 	for {
 		processedRevision, runError := engine.loop(ctx, agentID)
 		if providers.IsCyberPolicyError(runError) {
-			resumed, handoverError := engine.recoverPolicyRejection(ctx, agentID)
+			resumed, handoverError := engine.recoverPolicyRejection(ctx, agentID, runError)
 			if handoverError != nil {
 				runError = handoverError
 			} else if resumed {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lehlud/zentrale/domain"
+	"github.com/lehlud/zentrale/providers"
 )
 
 // A provider policy rejection can be a false positive: the work is authorized,
@@ -46,9 +47,9 @@ type policyHandoverRecord struct {
 
 // recoverPolicyRejection condenses the conversation with the reviewer model and
 // resumes the worker while a handover is available. It reports whether the run
-// loop should continue; a returned error replaces the rejection, for example
-// when the user stopped the agent during the handover.
-func (engine *Engine) recoverPolicyRejection(ctx context.Context, agentID string) (bool, error) {
+// loop should continue. A handover failure wraps the original rejection so it
+// stays visible and retains its policy classification.
+func (engine *Engine) recoverPolicyRejection(ctx context.Context, agentID string, rejection error) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -94,7 +95,11 @@ func (engine *Engine) recoverPolicyRejection(ctx context.Context, agentID string
 		}
 
 		slog.Warn("policy handover failed", "agent", agentID, "attempt", handovers.Attempts+1, "error", err)
-		return false, nil
+		var httpFailure *providers.HTTPError
+		if errors.As(err, &httpFailure) {
+			return false, fmt.Errorf("%w. Automatic handover failed with %s", rejection, httpFailure.Error())
+		}
+		return false, fmt.Errorf("%w. Automatic handover failed", rejection)
 	}
 
 	return true, nil

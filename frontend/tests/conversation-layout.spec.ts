@@ -153,7 +153,7 @@ test("retry after a policy rejection focuses the composer for a new instruction"
               ...agent,
               status: "error",
               error:
-                "provider did not complete the response (cyber_policy): Content flagged",
+                "provider did not complete the response (cyber_policy): Content flagged. Automatic handover failed with provider HTTP 400 (context length exceeded)",
             },
           })
         : { ...config, project, agents };
@@ -163,6 +163,9 @@ test("retry after a policy rejection focuses the composer for a new instruction"
 
   const history = page.getByRole("region", { name: "Agentenverlauf" });
   await expect(history.getByText(/cyber_policy/)).toBeVisible();
+  await expect(
+    history.getByText(/Automatic handover failed with provider HTTP 400/),
+  ).toBeVisible();
   await expect(
     history.getByText(/Präzisiere in einer neuen Nachricht das Ziel/),
   ).toBeVisible();

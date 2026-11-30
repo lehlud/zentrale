@@ -21,11 +21,19 @@ type HTTPError struct {
 	Param      string
 	RetryAfter string
 	ReceivedAt time.Time
+
+	contextLimit bool
 }
 
 func (failure *HTTPError) Error() string {
 	if IsCyberPolicyError(failure) {
 		return (&ResponseError{Code: "cyber_policy"}).Error()
+	}
+	if failure.Status == http.StatusBadRequest {
+		if failure.contextLimit || strings.EqualFold(failure.Code, "context_length_exceeded") {
+			return "provider HTTP 400 (context length exceeded)"
+		}
+		return "provider HTTP 400 (bad request)"
 	}
 	return fmt.Sprintf("provider HTTP %d (check model, credentials and endpoint)", failure.Status)
 }
@@ -38,16 +46,35 @@ func providerHTTPFailure(response *http.Response) *HTTPError {
 
 	var envelope struct {
 		Error struct {
-			Code  string `json:"code"`
-			Type  string `json:"type"`
-			Param string `json:"param"`
+			Code     json.RawMessage `json:"code"`
+			Type     string          `json:"type"`
+			Param    string          `json:"param"`
+			Message  string          `json:"message"`
+			Metadata struct {
+				ErrorType string `json:"error_type"`
+			} `json:"metadata"`
 		} `json:"error"`
 	}
 	_ = json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&envelope)
 
-	failure.Code, failure.Param = envelope.Error.Code, envelope.Error.Param
+	// Some gateways use a numeric error code. The HTTP status already carries
+	// that number, so keep the textual type if there is no textual code.
+	_ = json.Unmarshal(envelope.Error.Code, &failure.Code)
+	failure.Param = envelope.Error.Param
 	if failure.Code == "" {
 		failure.Code = envelope.Error.Type
+	}
+	if failure.Status == http.StatusBadRequest {
+		// OpenRouter reports a typed error for upstream failures. Some other
+		// responses only describe the limit in prose. Keep the classification
+		// for display without retaining the provider text.
+		errorType := envelope.Error.Metadata.ErrorType
+		failure.contextLimit = strings.EqualFold(errorType, "context_length_exceeded")
+		if errorType == "" {
+			message := strings.ToLower(envelope.Error.Message)
+			failure.contextLimit = strings.Contains(message, "maximum context length") ||
+				strings.Contains(message, "context length exceeded")
+		}
 	}
 	return failure
 }

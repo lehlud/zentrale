@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -169,32 +170,44 @@ func TestPolicyRejectionStopsAfterHandoverBudgetAndResumesOnClarification(t *tes
 	}
 }
 
-func TestPolicyRejectionWithoutReviewerKeepsClarificationPath(t *testing.T) {
-	provider := &policyTestProvider{
-		reject: true,
-		handover: func() (providers.Result, error) {
-			return providers.Result{}, errors.New("reviewer model unavailable")
-		},
-	}
-	engine, record := restartTestEngine(t, provider)
+func TestPolicyHandoverFailureKeepsClarificationPath(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"reviewer unavailable", errors.New("private reviewer details"), "Automatic handover failed"},
+		{"context limit", &providers.HTTPError{Status: http.StatusBadRequest, Code: "context_length_exceeded"}, "Automatic handover failed with provider HTTP 400 (context length exceeded)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := &policyTestProvider{
+				reject: true,
+				handover: func() (providers.Result, error) {
+					return providers.Result{}, test.err
+				},
+			}
+			engine, record := restartTestEngine(t, provider)
 
-	if err := engine.Prompt(record.ID, "Review the patch"); err != nil {
-		t.Fatal(err)
-	}
-	if final := waitForRestartAgent(t, engine, record.ID); final.Status != "error" {
-		t.Fatalf("agent = %+v, want the retained policy rejection", final)
-	}
-	if state := engine.RunState(record.ID); state.Phase != cyberPolicyPhase {
-		t.Fatalf("run state = %+v, want the policy rejection phase", state)
-	}
+			if err := engine.Prompt(record.ID, "Review the patch"); err != nil {
+				t.Fatal(err)
+			}
+			final := waitForRestartAgent(t, engine, record.ID)
+			if final.Status != "error" || !strings.Contains(final.Error, test.want) || strings.Contains(final.Error, "private reviewer details") {
+				t.Fatalf("agent = %+v, want the retained policy rejection with the safe handover diagnostic", final)
+			}
+			if state := engine.RunState(record.ID); state.Phase != cyberPolicyPhase || state.Error != final.Error {
+				t.Fatalf("run state = %+v, want the policy rejection with the same diagnostic", state)
+			}
 
-	main, handovers := provider.recorded()
-	if len(main) != 1 || len(handovers) != 1 {
-		t.Fatalf("worker requests = %d, handovers = %d; a failed handover must not repeat the run",
-			len(main), len(handovers))
-	}
-	if engine.policyHandoverBudgetSpent(record.ID) {
-		t.Fatal("an unwritten handover must not consume the budget")
+			main, handovers := provider.recorded()
+			if len(main) != 1 || len(handovers) != 1 {
+				t.Fatalf("worker requests = %d, handovers = %d; a failed handover must not repeat the run",
+					len(main), len(handovers))
+			}
+			if engine.policyHandoverBudgetSpent(record.ID) {
+				t.Fatal("an unwritten handover must not consume the budget")
+			}
+		})
 	}
 }
 
