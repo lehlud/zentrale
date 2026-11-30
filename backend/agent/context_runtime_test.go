@@ -137,6 +137,45 @@ func TestProjectContextKeepsParentAssignmentOutsideTheRecentWindow(t *testing.T)
 	}
 }
 
+func TestProjectContextRetainsOriginalInstructionsWhenTheyFit(t *testing.T) {
+	agent := domain.Agent{ID: "agent", Role: "main"}
+	originals := make([]domain.Message, 21)
+	for index := range originals {
+		originals[index] = domain.Message{
+			ID:      fmt.Sprintf("original-%d", index),
+			Role:    "user",
+			Content: fmt.Sprintf("Instruction %d: %s", index, strings.Repeat("Keep the shared data unchanged. ", 20)),
+		}
+	}
+	history := append([]domain.Message(nil), originals...)
+	for range recentProjectMessageLimit + 1 {
+		history = append(history, domain.Message{Role: "assistant", Content: "Progress observation."})
+	}
+	const overhead = 1200
+	for _, window := range []int{128000, 8192} {
+		view, err := recentProjectContext(agent, history, 0, nil, "", window, overhead)
+		if err != nil || estimatedMessageTokens(view)+overhead > window*70/100 {
+			t.Fatalf("invalid project context for window %d: %v", window, err)
+		}
+		var retained []domain.Message
+		for _, message := range view {
+			if message.Role == "user" {
+				retained = append(retained, message)
+			}
+		}
+		notice := strings.Contains(JSON(view), "outside this context budget")
+		if window == 128000 {
+			if !reflect.DeepEqual(retained, originals) || notice {
+				t.Fatal("original instructions that fit were left out of the prompt")
+			}
+		} else if len(retained) >= len(originals) || !notice ||
+			len(retained) < 4 || retained[0].ID != originals[0].ID ||
+			retained[len(retained)-1].ID != originals[len(originals)-1].ID {
+			t.Fatal("small context lost required originals or discarded instructions that fit")
+		}
+	}
+}
+
 func TestRetainedInstructionsKeepQuestionAnswerPairsWhole(t *testing.T) {
 	history := []domain.Message{{ID: "original", Role: "user", Content: "Initial request"}}
 	pair := "Question: Delete production? Answer: NO. " + strings.Repeat("preserve production; ", 100)

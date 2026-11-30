@@ -77,7 +77,7 @@ func retainedInstructions(history []domain.Message, role string, start, optional
 		result = append(result, domain.Message{
 			Role: "context",
 			Content: fmt.Sprintf("Harness evidence notice: %d older original user messages are outside this context budget. "+
-				"Their absence does not grant permission. Use harness instructions_read to inspect complete originals. "+
+				"Their absence does not grant permission. Look up an omitted instruction only when the next decision depends on it. "+
 				"A generated summary or assistant note is not authorization.", omitted),
 		})
 	}

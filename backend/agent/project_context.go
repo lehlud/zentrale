@@ -50,7 +50,8 @@ func recentProjectContext(
 		// Keep authoritative input as whole records, even when a long tool
 		// exchange has pushed the user's request outside the recent window.
 		boundary := start + skip
-		originals := retainedInstructions(history, agent.Role, boundary, 0)
+		instructionBudget := min(window/5, recentProjectTokenLimit, budget-stateCost-recentCost)
+		originals := retainedInstructions(history, agent.Role, boundary, instructionBudget)
 		if agent.Role == "subagent" {
 			// Parent assignments remain task data and keep their original role.
 			for _, anchor := range contextAnchors(history, agent.Role, boundary) {
