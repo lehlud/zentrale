@@ -52,6 +52,7 @@ type Machine struct {
 }
 
 type Pool struct {
+	OwnerID string `json:"ownerId,omitempty" yaml:"-"`
 	// Managed by Zentrale. Pool YAML never accepts SSH key identifiers.
 	KeyID      int    `json:"keyId" yaml:"-"`
 	KnownHosts string `json:"knownHosts" yaml:"known_hosts,omitempty"`

@@ -112,6 +112,9 @@ func (engine *Engine) startProjectMove(id, machineID, poolID, operationID string
 		if err := engine.Store.Load("pool", poolID, &pool); err != nil {
 			return err
 		}
+		if pool.OwnerID != "" && pool.OwnerID != from.Owner() {
+			return errors.New("pool is not available in this project")
+		}
 	}
 	if (machineID != "" && slices.Contains(from.MachineIDs, machineID)) || (poolID != "" && slices.Contains(from.PoolIDs, poolID)) {
 		return errors.New("choose a different machine or pool")

@@ -16,8 +16,11 @@ machines:
     user: researcher
 `;
 
-for (const english of [false, true]) {
-  test(`Monaco pool editor preserves YAML and keyboard navigation: ${english ? "mobile-en-dark" : "desktop-de-light"}`, async ({
+for (const { english, personal } of [
+  { english: false, personal: false },
+  { english: true, personal: true },
+]) {
+  test(`Monaco pool editor preserves YAML and keyboard navigation: ${personal ? "personal mobile-en-dark" : "global desktop-de-light"}`, async ({
     page,
     context,
   }) => {
@@ -63,6 +66,7 @@ for (const english of [false, true]) {
       }
 
       if (query.includes("savePool")) {
+        expect(variables.personal).toBe(personal);
         saved = variables.yaml;
 
         expect(saved).not.toMatch(/key_id|keyId/);
@@ -115,7 +119,7 @@ for (const english of [false, true]) {
         });
       }
     });
-    await page.goto("/#/machines");
+    await page.goto(personal ? "/#/machines?scope=personal" : "/#/machines");
 
     // Opening the route must not load the large optional editor.
     expect(

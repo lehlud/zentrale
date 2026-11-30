@@ -108,6 +108,9 @@ func (engine *Engine) SaveShortChatSettings(settings ShortChatSettings) (ShortCh
 		if err := engine.Store.Load("pool", settings.PoolID, &pool); err != nil {
 			return settings, err
 		}
+		if pool.OwnerID != "" {
+			return settings, errors.New("shared short chats require a global pool")
+		}
 		eligible := 0
 		for _, machine := range pool.Machines {
 			if machine.JumpHostOnly {

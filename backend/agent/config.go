@@ -90,22 +90,15 @@ func (engine *Engine) SaveMachine(machine domain.Machine) (domain.Machine, error
 	return machine, err
 }
 
-func (engine *Engine) PoolConfiguration(id string) (string, error) {
-	pool, configuration, err := engine.Store.LoadPoolConfiguration(id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", errors.New("pool no longer exists")
-	}
-	if err != nil || configuration != "" {
-		return configuration, err
-	}
-	return remote.FormatPoolYAML(pool)
-}
-
 func (engine *Engine) SavePool(data string) (domain.Pool, error) {
 	return engine.SavePoolConfiguration("", data)
 }
 
 func (engine *Engine) SavePoolConfiguration(id, data string) (domain.Pool, error) {
+	return engine.SavePoolConfigurationFor("", id, data)
+}
+
+func (engine *Engine) SavePoolConfigurationFor(ownerID, id, data string) (domain.Pool, error) {
 	engine.configMu.Lock()
 	defer engine.configMu.Unlock()
 
@@ -113,16 +106,21 @@ func (engine *Engine) SavePoolConfiguration(id, data string) (domain.Pool, error
 	if err != nil {
 		return pool, err
 	}
+	pool.OwnerID = ownerID
 
 	if id != "" {
 		if pool.ID != id {
 			return pool, errors.New("pool id cannot be changed while editing")
 		}
-		if _, _, err := engine.Store.LoadPoolConfiguration(id); err != nil {
+		previous, _, err := engine.Store.LoadPoolConfiguration(id)
+		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				err = errors.New("pool no longer exists")
 			}
 			return pool, err
+		}
+		if previous.OwnerID != ownerID {
+			return pool, errors.New("pool belongs to another resource scope")
 		}
 	}
 
@@ -136,8 +134,8 @@ func (engine *Engine) SavePoolConfiguration(id, data string) (domain.Pool, error
 			if err != nil {
 				return pool, err
 			}
-			if host.OwnerID != "" {
-				return pool, errors.New("a global pool requires global jump hosts")
+			if host.OwnerID != ownerID {
+				return pool, errors.New("jump host must belong to the same resource scope")
 			}
 		}
 	}
@@ -280,6 +278,9 @@ func (engine *Engine) SaveProjectContext(ctx context.Context, project domain.Pro
 		var pool domain.Pool
 		if err := engine.Store.Load("pool", id, &pool); err != nil {
 			return project, err
+		}
+		if pool.OwnerID != "" && pool.OwnerID != project.Owner() {
+			return project, errors.New("pool is not available in this project")
 		}
 
 		if !project.ManagedWorkspace &&

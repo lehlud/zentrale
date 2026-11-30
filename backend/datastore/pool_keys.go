@@ -55,6 +55,9 @@ func (instance *Instance) SaveManagedPoolConfiguration(pool domain.Pool, configu
 		if err := json.Unmarshal([]byte(data), &previous); err != nil {
 			return pool, err
 		}
+		if previous.OwnerID != pool.OwnerID {
+			return pool, errors.New("pool belongs to another resource scope")
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return pool, err
 	}
@@ -76,12 +79,13 @@ func (instance *Instance) SaveManagedPoolConfiguration(pool domain.Pool, configu
 	}
 
 	if keyID > 0 {
-		var purpose, owner string
-		if err := tx.QueryRow(`SELECT purpose,purpose_id FROM private_ssh_keys WHERE id=?`, keyID).Scan(&purpose, &owner); err != nil {
+		var purpose, purposeID, owner string
+		if err := tx.QueryRow(`SELECT k.purpose,k.purpose_id,coalesce(p.owner_id,'')
+			FROM private_ssh_keys k LEFT JOIN personal_ssh_keys p ON p.key_id=k.id WHERE k.id=?`, keyID).Scan(&purpose, &purposeID, &owner); err != nil {
 			return pool, err
 		}
 
-		if purpose != "pool" || owner != pool.ID {
+		if purpose != "pool" || purposeID != pool.ID || owner != pool.OwnerID {
 			return pool, errors.New("pool SSH key is assigned to another purpose")
 		}
 
@@ -102,6 +106,11 @@ func (instance *Instance) SaveManagedPoolConfiguration(pool domain.Pool, configu
 			pool.ID,
 		).Scan(&keyID); err != nil {
 			return pool, err
+		}
+		if pool.OwnerID != "" {
+			if _, err := tx.Exec(`INSERT INTO personal_ssh_keys(key_id,owner_id) VALUES (?,?)`, keyID, pool.OwnerID); err != nil {
+				return pool, err
+			}
 		}
 	}
 

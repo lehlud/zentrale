@@ -132,3 +132,71 @@ func TestPoolKeyIsGeneratedAndExposedOnlyAsPublicSetupData(t *testing.T) {
 		t.Fatalf("reconstructed YAML changed the configuration: %v\n%s", err, legacyYAML)
 	}
 }
+
+func TestPersonalPoolAccessAndSSHIdentityAreScopedToItsOwner(t *testing.T) {
+	admin, bob, bobID := settingsAccounts(t)
+	const save = `mutation($yaml:String!,$personal:Boolean!,$id:String){
+		savePool(yaml:$yaml,personal:$personal,poolId:$id){id ownerId keyId}
+	}`
+	yaml := "id: private-pool\nname: My pool\nmax_machines: 1\nshared_home: true\nmachines:\n  - id: worker\n    name: Worker\n    host: 127.0.0.1\n    port: 1\n    user: bob\n"
+	private := map[string]any{"yaml": yaml, "personal": true}
+	global := map[string]any{"yaml": yaml, "personal": false}
+	rejectSettings(t, bob, save, global)
+	pool := requireData(t, bob.query(t, save, private))["savePool"].(map[string]any)
+	if pool["ownerId"] != bobID {
+		t.Fatal("personal pool has the wrong owner", pool)
+	}
+	rejectSettings(t, admin, save, global)
+	rejectSettings(t, admin, save, private)
+
+	keyID := int(pool["keyId"].(float64))
+	if owner, err := admin.engine.Store.SSHKeyOwner(keyID); err != nil || owner != bobID {
+		t.Fatal("pool SSH key has the wrong scope", owner, err)
+	}
+	member, err := admin.engine.Remote.Connector.Machine("private-pool/worker")
+	if err != nil || member.OwnerID != bobID || member.KeyID != keyID {
+		t.Fatal("pool member did not inherit the personal SSH identity", member, err)
+	}
+	const listed = `{pools(personal:true){id ownerId} sshKeys(personal:true){id purpose publicKey}}`
+	own := requireData(t, bob.query(t, listed, nil))
+	if len(own["pools"].([]any)) != 1 || len(own["sshKeys"].([]any)) != 1 {
+		t.Fatal("private pool and its setup key were not listed", own)
+	}
+	other := requireData(t, admin.query(t, `{pools{id} private:pools(personal:true){id} sshKeys{id} projectTargets{id}}`, nil))
+	for field, value := range other {
+		if len(value.([]any)) != 0 {
+			t.Fatal("personal resource leaked to the administrator", field, value)
+		}
+	}
+	rejectSettings(t, bob, `{pools{id}}`, nil)
+	const read = `{poolConfiguration(poolId:"private-pool")}`
+	rejectSettings(t, admin, read, nil)
+	if got := requireData(t, bob.query(t, read, nil))["poolConfiguration"]; got != yaml {
+		t.Fatal("owner did not receive the original YAML")
+	}
+
+	const probe = `mutation{testPool(id:"private-pool"){totalMachines}}`
+	rejectSettings(t, admin, probe, nil)
+	rejectSettings(t, admin, `mutation{testMachine(id:"private-pool/worker"){connected}}`, nil)
+	if got := requireData(t, bob.query(t, probe, nil))["testPool"].(map[string]any)["totalMachines"]; got != float64(1) {
+		t.Fatal("owner could not check the pool", got)
+	}
+	const saveProject = `mutation{saveProject(input:{name:"Pooled work",managedWorkspace:true,poolIds:["private-pool"]}){id poolIds}}`
+	rejectSettings(t, admin, saveProject, nil)
+	requireData(t, bob.query(t, `mutation{setCommitIdentity(input:{name:"Bob",email:"bob@example.org"})}`, nil))
+	project := requireData(t, bob.query(t, saveProject, nil))["saveProject"].(map[string]any)
+	if !reflect.DeepEqual(project["poolIds"], []any{"private-pool"}) {
+		t.Fatal("project did not retain its personal pool", project)
+	}
+
+	updated := requireData(t, bob.query(t, save, map[string]any{
+		"id": "private-pool", "personal": true, "yaml": strings.Replace(yaml, "name: My pool", "name: Renamed", 1),
+	}))["savePool"].(map[string]any)
+	if updated["keyId"] != pool["keyId"] {
+		t.Fatal("editing the pool rotated its SSH key")
+	}
+	const remove = `mutation{deleteResource(kind:"pool",id:"private-pool")}`
+	rejectSettings(t, admin, remove, nil)
+	requireData(t, bob.query(t, remove, nil))
+	rejectSettings(t, bob, read, nil)
+}

@@ -12,6 +12,7 @@ import type { Field } from "./ui";
 import { Editor, Failure, Inspect, Loading, Title } from "./ui";
 import { Icon } from "./icons";
 import { useSessionUser } from "./session";
+import { newResourceId } from "./resource-id";
 
 const sandbox = [
   { key: "auto", label: "Automatisch" },
@@ -153,15 +154,13 @@ export function Machines({ personal = false }: { personal?: boolean }) {
               {t("Fernmaschinen")}
               <Tabs.Indicator />
             </Tabs.Tab>
-            {!personal && (
-              <Tabs.Tab
-                className="min-h-11 w-auto shrink-0 whitespace-nowrap"
-                id={"pools"}
-              >
-                {"Pools"}
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            )}
+            <Tabs.Tab
+              className="min-h-11 w-auto shrink-0 whitespace-nowrap"
+              id={"pools"}
+            >
+              {"Pools"}
+              <Tabs.Indicator />
+            </Tabs.Tab>
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel className="p-0" id={"single"}>
@@ -195,36 +194,34 @@ export function Machines({ personal = false }: { personal?: boolean }) {
             )}
           </ResourceList>
         </Tabs.Panel>
-        {!personal && (
-          <Tabs.Panel className="p-0" id={"pools"}>
-            <div className="space-y-3">
-              <Button
-                className="min-h-11"
-                variant="secondary"
-                onPress={() => setPoolEditor({})}
-              >
-                {t("YAML importieren / aktualisieren")}
-              </Button>
-              <ResourceList
-                resource={resource}
-                batch={pools}
-                empty={t("Keine Pools")}
-                className="space-y-3"
-              >
-                {(pool) => (
-                  <PoolCard
-                    key={JSON.stringify(pool)}
-                    pool={pool}
-                    keys={data?.sshKeys ?? []}
-                    busy={resource.isBusy("pool", pool.id)}
-                    onEdit={() => setPoolEditor({ id: pool.id })}
-                    onRemove={() => void remove("pool", pool.id)}
-                  />
-                )}
-              </ResourceList>
-            </div>
-          </Tabs.Panel>
-        )}
+        <Tabs.Panel className="p-0" id={"pools"}>
+          <div className="space-y-3">
+            <Button
+              className="min-h-11"
+              variant="secondary"
+              onPress={() => setPoolEditor({})}
+            >
+              {t("YAML importieren / aktualisieren")}
+            </Button>
+            <ResourceList
+              resource={resource}
+              batch={pools}
+              empty={t("Keine Pools")}
+              className="space-y-3"
+            >
+              {(pool) => (
+                <PoolCard
+                  key={JSON.stringify(pool)}
+                  pool={pool}
+                  keys={data?.sshKeys ?? []}
+                  busy={resource.isBusy("pool", pool.id)}
+                  onEdit={() => setPoolEditor({ id: pool.id })}
+                  onRemove={() => void remove("pool", pool.id)}
+                />
+              )}
+            </ResourceList>
+          </div>
+        </Tabs.Panel>
       </Tabs>
       {editing && (
         <Editor
@@ -323,6 +320,7 @@ export function Machines({ personal = false }: { personal?: boolean }) {
         <PoolEditor
           key={poolEditor.id}
           poolId={poolEditor.id}
+          personal={personal}
           onClose={() => setPoolEditor(null)}
         />
       )}
@@ -347,9 +345,11 @@ machines:
 
 function PoolEditor({
   poolId,
+  personal,
   onClose,
 }: {
   poolId?: string;
+  personal: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -360,7 +360,12 @@ function PoolEditor({
     { enabled: Boolean(poolId) },
   );
   const title = t(poolId ? "Pool bearbeiten" : "Pool-Konfiguration");
-  const yaml = poolId ? data?.poolConfiguration : poolTemplate;
+  const [template] = useState(() =>
+    personal
+      ? poolTemplate.replace("id: rechenpool", `id: ${newResourceId()}`)
+      : poolTemplate,
+  );
+  const yaml = poolId ? data?.poolConfiguration : template;
 
   if (yaml === undefined) {
     return (
@@ -394,8 +399,8 @@ function PoolEditor({
       onClose={onClose}
       onSave={(value) =>
         api.mutate(
-          "mutation($yaml:String!,$poolId:String){savePool(yaml:$yaml,poolId:$poolId){id}}",
-          { yaml: value.yaml, poolId },
+          "mutation($yaml:String!,$poolId:String,$personal:Boolean!){savePool(yaml:$yaml,poolId:$poolId,personal:$personal){id}}",
+          { yaml: value.yaml, poolId, personal },
         )
       }
     />

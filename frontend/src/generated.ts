@@ -549,6 +549,7 @@ export type Pool = {
   machines: Array<Machine>;
   maxMachines: number;
   name: string;
+  ownerId: string;
   quotaCommand: Array<string>;
   sandbox: string;
   sharedHome: boolean;

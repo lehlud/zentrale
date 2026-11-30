@@ -292,6 +292,9 @@ func (manager *Manager) projectCandidates(project domain.Project) ([]machineCand
 		if err := manager.Connector.Store.Load("pool", poolID, &pool); err != nil {
 			return nil, err
 		}
+		if pool.OwnerID != "" && pool.OwnerID != project.Owner() {
+			return nil, errors.New("pool is not available in this project")
+		}
 
 		if err := validateStableWorkspace(project, pool); err != nil {
 			return nil, err

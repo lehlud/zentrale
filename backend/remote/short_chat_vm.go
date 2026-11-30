@@ -38,6 +38,9 @@ func (failure *ShortChatCommandError) Error() string {
 // ShortChatMachine validates that the machine can use only the managed runner,
 // then removes capabilities that must not be exposed to a short chat.
 func ShortChatMachine(machine domain.Machine) (domain.Machine, error) {
+	if machine.OwnerID != "" {
+		return domain.Machine{}, errors.New("shared short chats require a global execution target")
+	}
 	if machine.MicroVMCommand != "" ||
 		(machine.Sandbox != "" && machine.Sandbox != SandboxAutomatic && machine.Sandbox != SandboxMicroVM) {
 		return domain.Machine{}, errors.New("short-chat execution requires a managed MicroVM target")

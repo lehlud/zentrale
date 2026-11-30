@@ -126,12 +126,12 @@ func (server *Server) Schema() (graphql.Schema, error) {
 
 func restrictAdminFields(queries, mutations graphql.Fields) {
 	for _, name := range []string{
-		"pools", "poolConfiguration", "humanizerSettings", "policyHandoverSettings",
+		"humanizerSettings", "policyHandoverSettings",
 	} {
 		queries[name].Resolve = adminOnly(queries[name].Resolve)
 	}
 	for _, name := range []string{
-		"savePool", "testPool", "setModelDefaults", "setHumanizer",
+		"setModelDefaults", "setHumanizer",
 		"setPolicyHandover", "setGitHubToken",
 	} {
 		mutations[name].Resolve = adminOnly(mutations[name].Resolve)

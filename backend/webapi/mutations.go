@@ -114,13 +114,17 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 
 	mutations["savePool"] = &graphql.Field{
 		Type: builder.output(resourceTypes["pool"]),
-		Args: graphql.FieldConfigArgument{
+		Args: scopedArgument(graphql.FieldConfigArgument{
 			"yaml":   {Type: graphql.NewNonNull(graphql.String)},
 			"poolId": {Type: graphql.String},
-		},
+		}),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
+			owner, err := requestedResourceScope(params)
+			if err != nil {
+				return nil, err
+			}
 			id, _ := params.Args["poolId"].(string)
-			v, err := server.Engine.SavePoolConfiguration(id, params.Args["yaml"].(string))
+			v, err := server.Engine.SavePoolConfigurationFor(owner, id, params.Args["yaml"].(string))
 
 			return mapOf(v), err
 		}),
@@ -144,11 +148,16 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 	deleteArgs["stopRunning"] = &graphql.ArgumentConfig{Type: graphql.Boolean}
 	simple("deleteResource", deleteArgs, func(params graphql.ResolveParams) (any, error) {
 		kind, id := params.Args["kind"].(string), params.Args["id"].(string)
-		if err := server.deleteAccess(state(params.Context).user, kind, id); err != nil {
+		user := state(params.Context).user
+		if kind == "pool" {
+			err := server.Engine.DeletePoolFor(user, id)
+			return err == nil, err
+		}
+		if err := server.deleteAccess(user, kind, id); err != nil {
 			return false, err
 		}
 		if kind == "project" {
-			err := server.Engine.StartProjectMaintenance(id, state(params.Context).user.ID, "delete", "", "")
+			err := server.Engine.StartProjectMaintenance(id, user.ID, "delete", "", "")
 			return err == nil, err
 		}
 		if kind == "agent" && params.Args["stopRunning"] == true {

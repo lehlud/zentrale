@@ -17,7 +17,17 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 		Type: graphql.NewNonNull(graphql.String),
 		Args: graphql.FieldConfigArgument{"poolId": {Type: graphql.NewNonNull(graphql.String)}},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			return server.Engine.PoolConfiguration(params.Args["poolId"].(string))
+			pool, yaml, err := server.Store.LoadPoolConfiguration(params.Args["poolId"].(string))
+			if err != nil {
+				return nil, errResourceUnavailable
+			}
+			if err := manageResourceScope(state(params.Context).user, pool.OwnerID); err != nil {
+				return nil, err
+			}
+			if yaml != "" {
+				return yaml, nil
+			}
+			return remote.FormatPoolYAML(pool)
 		}),
 	}
 	queries["projectMove"] = &graphql.Field{
@@ -236,7 +246,7 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 		if parentName != "" {
 			args[parentName] = &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)}
 		}
-		scoped := kind == "machine" || kind == "provider"
+		scoped := kind == "machine" || kind == "pool" || kind == "provider"
 		if scoped {
 			scopedArgument(args)
 		}

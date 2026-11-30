@@ -175,6 +175,7 @@ func (connector *Connector) Machine(id string) (domain.Machine, error) {
 func poolMachine(pool domain.Pool, id string, machine domain.Machine) domain.Machine {
 	pool = WithPoolDefaults(pool)
 	machine.ID, machine.WorkspaceRoot = id, pool.WorkspaceRoot
+	machine.OwnerID = pool.OwnerID
 
 	if len(machine.Storage) == 0 {
 		machine.Storage = pool.Storage

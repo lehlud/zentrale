@@ -46,11 +46,15 @@ func (server *Server) manageScopedResource(user domain.User, kind, id string) er
 	if err := server.Store.LoadFields(kind, id, &resource, []string{"ownerId"}); err != nil {
 		return errResourceUnavailable
 	}
-	if resource.OwnerID == "" {
+	return manageResourceScope(user, resource.OwnerID)
+}
+
+func manageResourceScope(user domain.User, ownerID string) error {
+	if ownerID == "" {
 		if !user.IsAdmin() {
 			return errAdministratorRequired
 		}
-	} else if resource.OwnerID != user.ID {
+	} else if ownerID != user.ID {
 		return errResourceUnavailable
 	}
 	return nil
@@ -76,6 +80,9 @@ func (server *Server) manageSSHKey(user domain.User, id int) error {
 }
 
 func (server *Server) protectScopedResources(queries, mutations graphql.Fields) {
+	guardField(mutations["testPool"], "id", func(user domain.User, id string) error {
+		return server.manageScopedResource(user, "pool", id)
+	})
 	for _, name := range []string{"saveModelMetadata", "refreshModels", "beginProviderLogin", "disconnectProvider", "testProvider", "saveModelPolicy"} {
 		guardField(mutations[name], "providerId", func(user domain.User, id string) error {
 			return server.manageScopedResource(user, "provider", id)

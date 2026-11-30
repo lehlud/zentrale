@@ -184,11 +184,6 @@ func (server *Server) deleteAccess(user domain.User, kind, id string) error {
 		return server.projectAccess(user, source.ProjectID, true, true)
 	case "machine", "provider":
 		return server.manageScopedResource(user, kind, id)
-	case "pool":
-		if !user.IsAdmin() {
-			return errAdministratorRequired
-		}
-		return nil
 	default:
 		return errors.New("unsupported deletion")
 	}

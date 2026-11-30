@@ -8,6 +8,21 @@ import (
 	"github.com/lehlud/zentrale/remote"
 )
 
+func (engine *Engine) DeletePoolFor(user domain.User, id string) error {
+	engine.configMu.Lock()
+	defer engine.configMu.Unlock()
+	if err := engine.ctx.Err(); err != nil {
+		return err
+	}
+	var pool domain.Pool
+	if err := engine.Store.LoadFields("pool", id, &pool, []string{"ownerId"}); err != nil ||
+		(pool.OwnerID != "" && pool.OwnerID != user.ID) ||
+		(pool.OwnerID == "" && !user.IsAdmin()) {
+		return errors.New("resource not found or not available")
+	}
+	return engine.deleteMachineCascade("pool", id)
+}
+
 func (engine *Engine) Delete(kind, id string) error {
 	if kind == "provider" {
 		unlock := engine.accountGates.Lock(id)
