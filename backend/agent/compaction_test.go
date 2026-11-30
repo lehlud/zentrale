@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lehlud/zentrale/domain"
 	"github.com/lehlud/zentrale/providers"
@@ -19,6 +20,7 @@ func TestCompactionRepairsInvalidSummariesFromTheOriginalFragment(t *testing.T) 
 		{"empty", providers.Result{}},
 		{"whitespace", providers.Result{Text: " \n\t"}},
 		{"oversized UTF-8", providers.Result{Text: strings.Repeat("ä", 1100)}},
+		{"truncated", providers.Result{Text: "Partial summary", Truncated: true}},
 		{"unexpected tool call", providers.Result{Text: "A plausible summary", Calls: []providers.Call{{Name: "exec"}}}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -62,7 +64,7 @@ func TestCompactionRepairsEachFragmentBeforeAdvancing(t *testing.T) {
 		if !strings.HasPrefix(content, "Cumulative summary so far:\n"+previous+"\nNext sequential") {
 			t.Fatal("repair used a rejected summary or lost accumulated context", content)
 		}
-		if estimatedPromptTokens(request.System, nil)+estimatedMessageTokens(request.Messages)+128 > request.Model.ContextWindow {
+		if estimatedPromptTokens(request.System, nil)+estimatedMessageTokens(request.Messages)+request.MaxOutputTokens > request.Model.ContextWindow {
 			t.Fatal("repair exceeded the input/output budget")
 		}
 		if request.ReasoningLevel != "high" {
@@ -75,7 +77,7 @@ func TestCompactionRepairsEachFragmentBeforeAdvancing(t *testing.T) {
 			stage = 1
 			return providers.Result{Text: strings.Repeat("ä", 600), UsageKnown: true}, nil
 		case 1:
-			if !strings.HasPrefix(content, rejected) || !strings.Contains(content, "1200 UTF-8 bytes (limit 512)") {
+			if !strings.HasPrefix(content, rejected) || !strings.Contains(content, "1200 UTF-8 bytes (limit ") {
 				t.Fatal("oversize feedback or original fragment missing", content)
 			}
 			stage = 2
@@ -97,6 +99,36 @@ func TestCompactionRepairsEachFragmentBeforeAdvancing(t *testing.T) {
 	summary, err := engine.summarizeContext(context.Background(), record, configuration, []domain.Message{{Role: "user", Content: strings.Repeat("ä", 3000)}})
 	if err != nil || summary != previous || fragments < 2 || requests != 3*fragments {
 		t.Fatal(summary, err, requests, fragments)
+	}
+}
+
+func TestCompactionReadsBoundedPagesWithOnlyTheCurrentPageInContext(t *testing.T) {
+	messages := []domain.Message{
+		{Role: "user", Content: "Preserve this instruction."},
+		{Role: "assistant", Content: strings.Repeat("ä😀", maxCompactionPageBytes/2)},
+		{Role: "assistant", Content: "Final observation."},
+	}
+	var pages strings.Builder
+	requests := 0
+	previous := ""
+	engine, record := testEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		requests++
+		if len(request.Messages) != 1 || len(request.Tools) != 0 || request.MaxOutputTokens <= 0 {
+			t.Fatalf("unexpected summary request on page %d", requests)
+		}
+		page, found := strings.CutPrefix(request.Messages[0].Content, cumulativeSummaryPrefix+previous+transcriptFragmentPrefix)
+		if !found || len(page) == 0 || len(page) > maxCompactionPageBytes || !utf8.ValidString(page) {
+			t.Fatalf("invalid page %d, bytes=%d", requests, len(page))
+		}
+		pages.WriteString(page)
+		previous = "Summary through page " + JSON(requests)
+		return providers.Result{Text: previous, UsageKnown: true}, nil
+	}))
+	record.Summary = "Previous checkpoint."
+	configuration := inferenceConfig{Model: domain.LanguageModel{ContextWindow: 1048576}}
+	summary, err := engine.summarizeContext(t.Context(), record, configuration, messages)
+	if err != nil || requests < 3 || summary != previous || pages.String() != compactionTranscript(record.Summary, messages) {
+		t.Fatalf("incomplete or reordered transcript, requests=%d, summary=%q, error=%v", requests, summary, err)
 	}
 }
 
@@ -177,5 +209,29 @@ func TestCompactionDoesNotRetryCancellationOrProviderErrors(t *testing.T) {
 				t.Fatal(err, requests)
 			}
 		})
+	}
+}
+
+func TestCompactionStopsOnARefusalAndKeepsItsPreviousSummary(t *testing.T) {
+	requests := 0
+	engine, record := testEngine(t, providerFunction(func(context.Context, providers.Request) (providers.Result, error) {
+		requests++
+		return providers.Result{Text: "I cannot summarize this.", Refused: true, UsageKnown: true}, nil
+	}))
+	record.Summary = "Existing summary."
+	if err := engine.saveAgent(record); err != nil {
+		t.Fatal(err)
+	}
+	configuration := inferenceConfig{Model: domain.LanguageModel{ContextWindow: 4096}}
+	_, err := engine.compactContext(t.Context(), record, configuration, []domain.Message{{Role: "user", Content: "Keep the checkpoint."}}, 1)
+	if err == nil || !strings.Contains(err.Error(), "provider declined") || requests != 1 {
+		t.Fatalf("refusal was accepted or retried, requests=%d, error=%v", requests, err)
+	}
+	var stored domain.Agent
+	if err := engine.Store.Load("agent", record.ID, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Summary != record.Summary || stored.ContextStart != record.ContextStart {
+		t.Fatal("refusal overwrote the context checkpoint")
 	}
 }

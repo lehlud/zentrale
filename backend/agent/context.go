@@ -253,6 +253,9 @@ func (engine *Engine) compactContext(
 	if err != nil {
 		return agentRecord, err
 	}
+	if err := ctx.Err(); err != nil {
+		return agentRecord, err
+	}
 
 	agentRecord.Summary = summary
 	agentRecord.ContextStart = nextStart

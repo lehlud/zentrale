@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,15 +12,55 @@ import (
 	"github.com/lehlud/zentrale/providers"
 )
 
-const summaryAttempts = 3
+const (
+	summaryAttempts        = 3
+	maxCompactionPageBytes = 64 * 1024
+	minCompactionPageBytes = 128
+	maxCompactionSummary   = 32_000
+	summaryPromptReserve   = 128
+)
+
+const cumulativeSummaryPrefix = "Cumulative summary so far:\n"
+const transcriptFragmentPrefix = "\nNext sequential transcript fragment (it may start or end within a record):\n"
 
 // transcriptSummary describes how a cumulative summary is requested: the trace
 // purpose, the cache key, the instructions and the output limit.
 type transcriptSummary struct {
-	purpose  string
-	cacheKey string
-	system   string
-	limit    int
+	purpose      string
+	cacheKey     string
+	system       string
+	limit        int
+	outputTokens int
+}
+
+// compactionReader reads the already scoped inference view in order. The
+// caller owns the cursor so neither an omitted tool call nor a bad page
+// number can silently skip evidence.
+type compactionReader struct {
+	unread  []domain.Message
+	pending string
+}
+
+func (reader *compactionReader) readPage(limit int) string {
+	var page strings.Builder
+	for page.Len() < limit {
+		if reader.pending == "" {
+			if len(reader.unread) == 0 {
+				break
+			}
+			var record strings.Builder
+			writeCompactionMessage(&record, reader.unread[0])
+			reader.pending = record.String()
+			reader.unread = reader.unread[1:]
+		}
+		fragment, rest := splitTranscript(reader.pending, limit-page.Len())
+		if fragment == "" {
+			break // Finish this page before the next complete UTF-8 character.
+		}
+		page.WriteString(fragment)
+		reader.pending = rest
+	}
+	return page.String()
 }
 
 func (engine *Engine) summarizeContext(
@@ -28,25 +69,48 @@ func (engine *Engine) summarizeContext(
 	configuration inferenceConfig,
 	messages []domain.Message,
 ) (string, error) {
-	summaryLimit := max(128, min(32000, configuration.Model.ContextWindow/2))
-	system := compactionInstructions + fmt.Sprintf(
-		"\nUpdate the cumulative summary using this fragment. Aim for at most %d UTF-8 bytes; the hard limit is %d bytes. "+
-			"Preserve the goal, current plan, user corrections, denied actions, validated results, "+
-			"pending checks and concrete next steps. Do not claim unfinished work is complete. "+
-			"Return only the updated summary, without a preamble or tool calls.",
-		summaryLimit/2, summaryLimit,
-	)
+	window := configuration.Model.ContextWindow
+	outputTokens := min(8192, window/4)
+	const instructions = compactionInstructions + "\nUpdate the cumulative summary from this page. Keep user corrections and verified outcomes. Return only the summary, at most %d UTF-8 bytes."
+	// The fixed English prompts use a conservative estimate, including room
+	// for framing and repair feedback. Treat each byte of arbitrary thread
+	// text as a token so dense code or Unicode cannot exhaust the budget.
+	longestInstructions := fmt.Sprintf(instructions, maxCompactionSummary)
+	fixedPrompt := (len(longestInstructions) + len(cumulativeSummaryPrefix) + len(transcriptFragmentPrefix) + 1) / 2
+	inputBudget := window - outputTokens - fixedPrompt - summaryPromptReserve
+	summaryLimit := min(maxCompactionSummary, window/2, inputBudget-minCompactionPageBytes)
+	if summaryLimit < minCompactionPageBytes {
+		return "", errors.New("model context window is too small for a bounded summary")
+	}
+	spec := transcriptSummary{
+		purpose:      "summary",
+		cacheKey:     agentRecord.ID + "-compact",
+		system:       fmt.Sprintf(instructions, summaryLimit),
+		limit:        summaryLimit,
+		outputTokens: outputTokens,
+	}
 
-	return engine.summarizeTranscript(
-		ctx, agentRecord, configuration,
-		compactionTranscript(agentRecord.Summary, messages),
-		transcriptSummary{
-			purpose:  "summary",
-			cacheKey: agentRecord.ID + "-compact",
-			system:   system,
-			limit:    summaryLimit,
-		},
-	)
+	reader := compactionReader{unread: messages}
+	if agentRecord.Summary != "" {
+		reader.pending = "Previous retained summary:\n" + agentRecord.Summary + "\n\n"
+	}
+	ctx = providers.WithResponsesTurn(ctx)
+	defer providers.CloseResponsesTurn(ctx)
+	summary := ""
+	for pageNumber := 1; ; pageNumber++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		page := reader.readPage(min(maxCompactionPageBytes, inputBudget-len(summary)))
+		if page == "" {
+			return summary, nil
+		}
+		next, err := engine.summarizeFragment(ctx, agentRecord, configuration, spec, summary, page)
+		if err != nil {
+			return "", fmt.Errorf("transcript page %d: %w", pageNumber, err)
+		}
+		summary = next
+	}
 }
 
 // Summarize sequential fragments cumulatively. Instructions and structured
@@ -92,8 +156,7 @@ func (engine *Engine) summarizeFragment(
 	spec transcriptSummary,
 	previous, fragment string,
 ) (string, error) {
-	content := "Cumulative summary so far:\n" + previous +
-		"\nNext sequential transcript fragment (it may start or end within a record):\n" + fragment
+	content := cumulativeSummaryPrefix + previous + transcriptFragmentPrefix + fragment
 	feedback, problem := "", ""
 	reasoning := configuration.ReasoningLevel
 
@@ -102,6 +165,12 @@ func (engine *Engine) summarizeFragment(
 	if len(domain.ReasoningLevels(configuration.Provider.Kind, configuration.Model.ID)) > 0 {
 		reasoning = domain.ResolveReasoningLevel(configuration.Provider.Kind, configuration.Model.ID, "medium", "main")
 	}
+	// These adapters may send a fixed thinking budget. With a smaller output
+	// cap, let the provider select reasoning that fits in the request.
+	if spec.outputTokens > 0 && (configuration.Provider.Kind == "gemini" ||
+		(configuration.Provider.Kind == "anthropic" && spec.outputTokens <= 4096)) {
+		reasoning = "default"
+	}
 
 	for attempt := range summaryAttempts {
 		if err := ctx.Err(); err != nil {
@@ -109,12 +178,13 @@ func (engine *Engine) summarizeFragment(
 		}
 
 		request := providers.Request{
-			Config:         configuration.Provider,
-			Model:          configuration.Model,
-			ReasoningLevel: reasoning,
-			System:         spec.system,
-			Messages:       []domain.Message{{Role: "user", Content: content + feedback}},
-			CacheKey:       spec.cacheKey,
+			Config:          configuration.Provider,
+			Model:           configuration.Model,
+			ReasoningLevel:  reasoning,
+			MaxOutputTokens: spec.outputTokens,
+			System:          spec.system,
+			Messages:        []domain.Message{{Role: "user", Content: content + feedback}},
+			CacheKey:        spec.cacheKey,
 		}
 
 		result, err := engine.completeModel(ctx, agentRecord.ID, spec.purpose, request)
@@ -127,9 +197,14 @@ func (engine *Engine) summarizeFragment(
 		}
 
 		text := strings.TrimSpace(result.Text)
+		if spec.outputTokens > 0 && result.Refused {
+			return "", errors.New("provider declined to summarize the transcript page")
+		}
 		switch {
 		case len(result.Calls) > 0:
 			problem = "the model returned tool calls instead of a summary"
+		case spec.outputTokens > 0 && result.Truncated:
+			problem = "the model stopped before completing the summary"
 		case text == "":
 			problem = "the model returned an empty summary"
 		case len(text) > spec.limit:
