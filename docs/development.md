@@ -165,28 +165,26 @@ approval checks keep their existing behavior.
 
 ## Context and usage
 
-System instructions and core tools are stable. Runtime state is appended as
-deduplicated snapshots. Model windows start with a complete state and then
-receive replacements of changed top-level fields, preserving earlier prefixes.
-Rotation and compaction establish a new complete baseline; stored snapshots
-remain complete. Normal replay preserves native messages, reasoning,
-signatures, and phases; interrupted tool batches get explicit missing-result
-messages before steering is applied.
+Project model requests include the latest runtime snapshot with all saved notes,
+retained user instructions, and a recent conversation window. The window starts
+with at most 24 stored messages and is reduced to fit the model budget. Look up
+older observations with `thread_history` and exact tool output with
+`tool_output`. Runtime snapshots and complete messages remain in the audit
+history. Replay preserves native messages, reasoning, signatures, and phases.
+Interrupted tool batches get explicit missing-result messages before steering.
 
 Context budgets include instructions and tool definitions. Long tool results
 have bounded model previews, with exact data recoverable through `tool_output`.
-Compaction starts around 85% of the configured window. Supported OpenAI routes
-use native `/responses/compact`; opaque checkpoints stay tied to their model
-and account. Other routes use semantic summaries with protected user instructions
-and complete recent tool groups. Summaries never become permission.
-Responses estimates count content rather than JSON envelopes and use Codex's
-coarse heuristics for encrypted reasoning/checkpoints. They remain estimates;
-reported high context usage still triggers compaction.
-Runtime state starts with a full baseline. Later updates replace changed fields
-or, when smaller, update notes and job lists by ID. Item updates carry changed
-records and the complete current ID order, removing stale entries without
-resending unchanged contents. Ambiguous collections use full field replacements;
-rotated windows begin with a complete baseline and stored snapshots stay intact.
+Project agents can still request explicit compaction. The compaction path uses
+native `/responses/compact` where supported or produces a semantic summary.
+Opaque checkpoints stay tied to their model and account. A summary is context
+for the task and cannot grant permission.
+Responses estimates count content and use Codex's coarse heuristics for
+encrypted reasoning and checkpoints. The request budget leaves room for
+generation and provider token accounting.
+When a review or compaction uses historical runtime state, it sends a full
+baseline followed by field or item updates. Item updates carry changed records
+and the complete current ID order. Stored snapshots stay intact.
 
 The approver gets one complete current context snapshot before its history.
 Events reference their snapshot instead of rewriting previously sent messages.

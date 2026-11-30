@@ -53,6 +53,18 @@ func (engine *Engine) prepareContext(
 
 	floor = max(0, floor-offset)
 	contextStart := max(0, agentRecord.ContextStart-offset)
+	start := min(max(contextStart, floor), len(history))
+	overhead := 0
+
+	if len(promptTokens) > 0 {
+		overhead = promptTokens[0]
+	}
+
+	if !force && agentRecord.ChatOwnerID == "" && agentRecord.Role != "approver" {
+		messages, err := recentProjectContext(agentRecord, history[floor:], start-floor, snapshots, nativeWire, configuration.Model.ContextWindow, overhead)
+		return agentRecord, messages, err
+	}
+
 	// Keep original instructions available even when their messages leave the active window.
 	evidenceHistory := history
 	evidenceFloor := 0
@@ -70,14 +82,7 @@ func (engine *Engine) prepareContext(
 		)
 	}
 
-	start := min(max(contextStart, floor), len(history))
 	messages := modelHistory(history[start:], configuration.Model.ContextWindow)
-	overhead := 0
-
-	if len(promptTokens) > 0 {
-		overhead = promptTokens[0]
-	}
-
 	if agentRecord.Role == "approver" {
 		// Private context clearing must not discard the action currently under review.
 		messages = append(contextAnchors(history, agentRecord.Role, start), messages...)

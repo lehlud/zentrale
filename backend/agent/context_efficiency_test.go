@@ -177,7 +177,7 @@ func TestCompactionRetainsOriginalInstructionsAndRecentToolGroup(t *testing.T) {
 	}
 
 	configuration := inferenceConfig{Model: domain.LanguageModel{ID: record.ModelID, ContextWindow: 4096}}
-	prepared, messages, err := engine.prepareContext(context.Background(), record, configuration, false)
+	prepared, messages, err := engine.prepareContext(context.Background(), record, configuration, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,23 +40,28 @@ func retainedInstructions(history []domain.Message, role string, start, optional
 		selected[message.ID] = true
 	}
 
-	for index := min(start, len(history)) - 1; index >= 0; index-- {
+	end := min(start, len(history))
+	firstUser := true
+	for index := end - 1; index >= 0; index-- {
 		message := history[index]
-		if message.Role != "user" || selected[message.ID] {
+		if message.Role != "user" {
 			continue
 		}
 
-		cost := estimatedMessageTokens([]domain.Message{message})
-		if used+cost <= optionalBudget {
-			selected[message.ID] = true
-			used += cost
+		if !selected[message.ID] {
+			cost := estimatedMessageTokens([]domain.Message{message})
+			if firstUser || used+cost <= optionalBudget {
+				selected[message.ID] = true
+				used += cost
+			}
 		}
+		firstUser = false
 	}
 
 	result := []domain.Message{}
 	omitted := 0
 
-	for _, message := range history[:min(start, len(history))] {
+	for _, message := range history[:end] {
 		if message.Role != "user" {
 			continue
 		}

@@ -11,7 +11,7 @@ import (
 	"github.com/lehlud/zentrale/providers"
 )
 
-func TestRuntimeChangesPreserveRequestPrefixAndAuditHistory(t *testing.T) {
+func TestProjectContextUsesCurrentRuntimeStateAndPreservesAuditHistory(t *testing.T) {
 	engine, agent := testEngine(t, providerFunction(func(context.Context, providers.Request) (providers.Result, error) {
 		t.Fatal("context preparation unexpectedly called a model")
 		return providers.Result{}, nil
@@ -43,9 +43,11 @@ func TestRuntimeChangesPreserveRequestPrefixAndAuditHistory(t *testing.T) {
 	_, second, err := engine.prepareContext(context.Background(), agent, configuration, false)
 	if err != nil ||
 		engine.buildSystemPrompt(agent) != system ||
-		len(second) != len(first)+1 ||
-		!reflect.DeepEqual(first, second[:len(first)]) {
-		t.Fatal("runtime change rewrote a previous request prefix", err)
+		len(second) != len(first) ||
+		second[0].ID == first[0].ID ||
+		!strings.Contains(second[0].Content, "Verify the change") ||
+		!reflect.DeepEqual(first[1:], second[1:]) {
+		t.Fatal("runtime change lost the current snapshot or changed the recent messages", err)
 	}
 
 	_, again, err := engine.prepareContext(context.Background(), agent, configuration, false)
@@ -56,6 +58,82 @@ func TestRuntimeChangesPreserveRequestPrefixAndAuditHistory(t *testing.T) {
 	history, _ := engine.loadHistory(agent.ID)
 	if len(history) != 1 || history[0].Role != "user" {
 		t.Fatal("runtime metadata leaked into the visible transcript")
+	}
+	snapshots, err := engine.listAll("runtime_context", &agent.ID)
+	if err != nil || len(snapshots) != 2 {
+		t.Fatal("runtime audit snapshots were lost", err)
+	}
+}
+
+func TestProjectContextKeepsNotesAndRecentToolResultsWithSelectiveHistory(t *testing.T) {
+	engine, record := testEngine(t, providerFunction(func(context.Context, providers.Request) (providers.Result, error) {
+		t.Fatal("preparing routine project context called a summarization model")
+		return providers.Result{}, nil
+	}))
+	saveMessage := func(role, content, wire, callID, toolName string) {
+		t.Helper()
+		if err := engine.appendMessage(record.ID, role, content, wire, callID, toolName); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	saveMessage("user", "Keep the checkpoint intact.", "", "", "")
+	saveMessage("assistant", "Archive marker: checksum 891.", "", "", "")
+	for index := range recentProjectMessageLimit + 4 {
+		saveMessage("assistant", fmt.Sprintf("Old observation %02d", index), "", "", "")
+	}
+	saveMessage("assistant", strings.Repeat("Oversized observation. ", 2_500), "", "", "")
+	saveMessage("user", "Current correction: inspect the build log.", "", "", "")
+	call := responseCalls(providers.Call{ID: "recent-call", Name: "read_file", Arguments: map[string]any{"path": "log.txt"}})
+	saveMessage("assistant", "", call.Wire, "", "")
+	saveMessage("tool", "Build passed at the latest checkpoint.", "", "recent-call", "read_file")
+
+	for index := range 10 {
+		if _, err := engine.note(record, "note_save", map[string]any{
+			"title": fmt.Sprintf("Note %d", index), "content": fmt.Sprintf("Full note body %d.", index),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const window, overhead = 8192, 1200
+	configuration := inferenceConfig{Model: domain.LanguageModel{ContextWindow: window}}
+	prepared, messages, err := engine.prepareContext(t.Context(), record, configuration, false, overhead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.ContextStart != record.ContextStart || estimatedMessageTokens(messages)+overhead > window*70/100 {
+		t.Fatal("routine inference moved the persisted boundary or exceeded the prompt budget")
+	}
+	encoded := JSON(messages)
+	for index := range 10 {
+		if !strings.Contains(encoded, fmt.Sprintf("Full note body %d.", index)) {
+			t.Fatalf("note %d missing from prompt", index)
+		}
+	}
+	if !strings.Contains(encoded, "Keep the checkpoint intact.") || !strings.Contains(encoded, "Current correction: inspect the build log.") ||
+		strings.Contains(encoded, "Archive marker") || strings.Contains(encoded, "Old observation 00") ||
+		strings.Contains(encoded, "Oversized observation") ||
+		messages[len(messages)-2].Wire != call.Wire || messages[len(messages)-1].CallID != "recent-call" {
+		t.Fatal("recent context omitted required inputs or carried older observations")
+	}
+	found, err := engine.threadHistory(record, map[string]any{"search": "checksum 891", "limit": 1})
+	if err != nil || !strings.Contains(JSON(found), "Archive marker: checksum 891.") {
+		t.Fatal("older observations cannot be retrieved selectively", err)
+	}
+}
+
+func TestProjectContextKeepsParentAssignmentOutsideTheRecentWindow(t *testing.T) {
+	worker := domain.Agent{ID: "worker", Role: "subagent"}
+	assignment := domain.Message{ID: "assignment", AgentID: worker.ID, Role: "event", Content: JSON(map[string]any{
+		"kind": "agent_coordination", "origin": "parent_agent", "recipientAgentId": worker.ID, "text": "Inspect the build log.",
+	})}
+	history := []domain.Message{assignment}
+	for range recentProjectMessageLimit {
+		history = append(history, domain.Message{Role: "assistant", Content: "Progress observation."})
+	}
+	messages, err := recentProjectContext(worker, history, 0, nil, "", 16_000, 1_000)
+	if err != nil || len(messages) != recentProjectMessageLimit+1 || !reflect.DeepEqual(messages[0], assignment) {
+		t.Fatal("window lost the parent task or changed its role", err)
 	}
 }
 
