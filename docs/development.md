@@ -242,8 +242,9 @@ OpenAI providers expose `responsesTransport` (`auto`, `http`, `websocket`) and
 `promptCacheMode` (`auto`, `off`, `explicit`). Automatic WebSockets target official
 OpenAI addresses; unsupported handshakes fall back to HTTP. Turn-local sockets
 chain only when options and the entire prior input/output prefix match. Account,
-token, model and thread changes reconnect; missing server state replays full
-prepared input. Native states and `store:false` are preserved. Optional features
+token, model and thread changes reconnect. Expired sockets and missing continuation
+state trigger an immediate retry on a new socket with the full prepared input.
+Native states and `store:false` are preserved. Optional features
 rejected by a route are remembered for 15 minutes per account/token/model.
 
 Automatic additional cache boundaries apply to known modern public API models.

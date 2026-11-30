@@ -143,16 +143,19 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 			return nil, failure
 		}
 		var responseError *ResponseError
-		missingPrevious := canContinue && errors.As(failure, &responseError) && responseError.Code == "previous_response_not_found"
+		// These errors require a new socket with the full prepared input.
+		reconnect := errors.As(failure, &responseError) &&
+			(responseError.Code == "websocket_connection_limit_reached" ||
+				(canContinue && responseError.Code == "previous_response_not_found"))
 		canContinue = false
 		if errors.Is(failure, errSocketUnsupported) || ctx.Err() != nil {
 			return nil, failure
 		}
-		if attempt+1 == providerAttempts || (!missingPrevious && !temporaryProviderFailure(failure)) || published && request.OnRetry == nil {
+		if attempt+1 == providerAttempts || (!reconnect && !temporaryProviderFailure(failure)) || published && request.OnRetry == nil {
 			return nil, failure
 		}
 		delay := time.Duration(0)
-		if !missingPrevious {
+		if !reconnect {
 			delay = time.Second * time.Duration(1<<attempt)
 		}
 		var httpFailure *HTTPError

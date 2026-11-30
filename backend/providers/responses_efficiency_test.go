@@ -120,50 +120,84 @@ func TestResponsesCacheRejectionAfterPublishedTextDoesNotReplay(t *testing.T) {
 	}
 }
 
-func TestResponsesSocketMissingPreviousUsesFullReplayOnANewConnection(t *testing.T) {
-	var count atomic.Int32
-	var upgrades atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		connection, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer connection.Close()
-		upgrades.Add(1)
-		for {
-			var body map[string]any
-			if connection.ReadJSON(&body) != nil {
-				return
+func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		code        string
+		incremental bool
+	}{
+		{"missing_previous", "previous_response_not_found", true},
+		{"expired_incremental", "websocket_connection_limit_reached", true},
+		{"expired_full", "websocket_connection_limit_reached", false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			var count, upgrades atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				connection, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer connection.Close()
+				socket := upgrades.Add(1)
+				for {
+					var body map[string]any
+					if connection.ReadJSON(&body) != nil {
+						return
+					}
+					number := count.Add(1)
+					if number == 2 {
+						continued := body["previous_response_id"] == "1" && len(asArray(body["input"])) == 1
+						if socket != 1 || continued != scenario.incremental {
+							t.Error("unexpected request on the original socket")
+						}
+						_ = connection.WriteJSON(map[string]any{
+							"type": "error", "status": 400,
+							"error": map[string]any{"type": "invalid_request_error", "code": scenario.code},
+						})
+						continue
+					}
+					if number == 3 && (socket != 2 || body["previous_response_id"] != nil || len(asArray(body["input"])) != 3) {
+						t.Error("retry did not send the full input on a new socket")
+					}
+					if connection.WriteJSON(fixtureCompleted(fmt.Sprint(number))) != nil {
+						return
+					}
+				}
+			}))
+			defer server.Close()
+
+			client := New()
+			client.waitRetry = func(ctx context.Context, delay time.Duration) error {
+				if delay != 0 {
+					t.Errorf("expected immediate reconnect, got delay %v", delay)
+				}
+				return ctx.Err()
 			}
-			number := count.Add(1)
-			if number == 2 {
-				_ = connection.WriteJSON(map[string]any{"type": "error", "error": map[string]any{"code": "previous_response_not_found"}})
-				continue
+			ctx := WithResponsesTurn(context.Background())
+			defer CloseResponsesTurn(ctx)
+			request := socketFixtureRequest(server.URL)
+			first, err := client.Complete(ctx, request)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if number == 3 && (body["previous_response_id"] != nil || len(asArray(body["input"])) != 3) {
-				t.Error("missing state was not replayed in full")
+			request.Messages = append(request.Messages, domain.Message{Role: "assistant", Wire: first.Wire}, domain.Message{Role: "user", Content: "continue"})
+			if !scenario.incremental {
+				request.System = "Updated instructions"
 			}
-			if connection.WriteJSON(fixtureCompleted(fmt.Sprint(number))) != nil {
-				return
+			var retries []Retry
+			request.OnRetry = func(retry Retry) { retries = append(retries, retry) }
+			result, err := client.Complete(ctx, request)
+			if err != nil || result.Text != "done" {
+				t.Fatalf("completion after reconnect: %q, %v", result.Text, err)
 			}
-		}
-	}))
-	defer server.Close()
-	client := New()
-	client.waitRetry = func(context.Context, time.Duration) error { return nil }
-	ctx := WithResponsesTurn(context.Background())
-	defer CloseResponsesTurn(ctx)
-	request := socketFixtureRequest(server.URL)
-	first, err := client.Complete(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Messages = append(request.Messages, domain.Message{Role: "assistant", Wire: first.Wire}, domain.Message{Role: "user", Content: "continue"})
-	if _, err := client.Complete(ctx, request); err != nil {
-		t.Fatal(err)
-	}
-	if count.Load() != 3 || upgrades.Load() != 2 {
-		t.Fatal(count.Load(), upgrades.Load())
+			if count.Load() != 3 || upgrades.Load() != 2 {
+				t.Fatalf("got %d requests and %d connections", count.Load(), upgrades.Load())
+			}
+			if len(retries) != 1 || retries[0] != (Retry{Attempt: 2, MaxAttempts: providerAttempts}) {
+				t.Fatalf("unexpected retry notifications: %v", retries)
+			}
+		})
 	}
 }
 
