@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/lehlud/zentrale/domain"
 	"github.com/lehlud/zentrale/remote"
@@ -148,7 +147,10 @@ func (engine *Engine) archiveDirectory(ctx context.Context, id, token string, di
 		} else {
 			_, err = remote.MoveDirectoryState(ctx, conn, "check-owned", id, workspace, token, "archive")
 			if err == nil {
-				err = engine.checkArchiveGit(ctx, conn, host, id, workspace)
+				var machine domain.Machine
+				if machine, err = engine.Remote.Connector.Machine(host); err == nil {
+					err = remote.VerifyArchiveGit(ctx, conn, machine, id, workspace)
+				}
 			}
 		}
 		conn.Close()
@@ -157,34 +159,6 @@ func (engine *Engine) archiveDirectory(ctx context.Context, id, token string, di
 		}
 	}
 	return nil
-}
-
-func (engine *Engine) checkArchiveGit(ctx context.Context, conn *remote.Connection, host, id, workspace string) error {
-	machine, err := engine.Remote.Connector.Machine(host)
-	if err != nil {
-		return err
-	}
-	machine = remote.WithMachineDefaults(machine)
-	if machine.MicroVMCommand != "" || machine.Sandbox == remote.SandboxDisabled {
-		return errors.New("archive checks require an isolated workspace with the built-in sandbox")
-	}
-
-	scope := remote.EditorScopeID(id, "")
-	execution := remote.Execution{
-		AgentID: scope, ProjectID: id, Workspace: workspace,
-		TemporaryDirectory: engine.environmentTemporaryDirectory(scope),
-		Command:            remote.ArchiveGitCommand(),
-	}
-	setup, cancel := context.WithTimeout(ctx, remote.ManagedVMSetupTimeout)
-	command, _, err := engine.prepareSandbox(setup, conn, machine, execution, engine.vmOperation(scope, host), false)
-	cancel()
-	if err != nil {
-		return err
-	}
-	check, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	_, err = remote.Run(check, conn, command)
-	return err
 }
 
 func (engine *Engine) retireArchive(ctx context.Context, id, token string, directories []remote.MoveDirectory, vms map[string]microVMRecord) error {
