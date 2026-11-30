@@ -1,6 +1,32 @@
 package datastore
 
-import "encoding/json"
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+)
+
+const transcriptMessage = `SELECT id,id AS resource_id,'message' AS kind,created_at AS instant,false AS goal FROM resources`
+const transcriptGoal = `SELECT 'goal:' || id AS id,id AS resource_id,'goal_history' AS kind,data->>'updatedAt' AS instant,true AS goal
+	FROM resources WHERE kind='goal_history' AND parent_id=:agent
+	AND data->>'status' IN ('complete','cancelled','superseded')`
+
+// Normal writes use fixed-width UTC timestamps. Imported rows can carry
+// different UTC offsets and fractional precision.
+const transcriptUTC = `(length(created_at)=35 AND substr(created_at,11,1)=' ' AND substr(created_at,30)='+00:00')`
+
+func transcriptPositions(entries string) string {
+	return `SELECT id,resource_id,kind,goal,
+		strftime('%Y-%m-%dT%H:%M:%S',substr(instant,1,19)||zone) || '.' || substr(fraction||'000000000',1,9) AS position
+	FROM (
+		SELECT *, ltrim(fraction_zone,'0123456789') AS zone,
+			substr(fraction_zone,1,length(fraction_zone)-length(ltrim(fraction_zone,'0123456789'))) AS fraction
+		FROM (
+			SELECT *, CASE WHEN substr(instant,20,1)='.' THEN substr(instant,21) ELSE substr(instant,20) END AS fraction_zone
+			FROM (` + entries + `)
+		)
+	)`
+}
 
 // TranscriptBefore pages messages and terminal goal snapshots together. Goals
 // are UI history entries only: they never enter the model's message context.
@@ -19,52 +45,33 @@ func (instance *Instance) TranscriptBeforeFields(agentID string, limit int, befo
 	if limit < 1 || limit > 100 {
 		limit = 100
 	}
-	messageEntries := `SELECT id,id AS resource_id,'message' AS kind,created_at AS instant,false AS goal
-		FROM resources INDEXED BY resource_parent WHERE kind='message' AND parent_id=?`
+	messages := transcriptMessage + ` INDEXED BY resource_parent WHERE kind='message' AND parent_id=:agent`
 	query := "WITH "
-	args := []any{}
-	if beforeID == "" {
-		// Ordinary writes use one fixed-width UTC format and the parent index
-		// already sorts them chronologically. Imported times can have a
-		// different precision or offset, so check using the covering index
-		// before limiting the messages that will be merged with goals.
-		query += `message_format AS MATERIALIZED (
-			SELECT NOT EXISTS (
-				SELECT 1 FROM resources INDEXED BY resource_parent WHERE kind='message' AND parent_id=?
-				AND NOT (length(created_at)=35 AND substr(created_at,11,1)=' ' AND substr(created_at,30)='+00:00')
-			) AS fixed_utc
-		), recent AS (` + messageEntries + ` AND (SELECT fixed_utc FROM message_format)
-			ORDER BY created_at DESC,id DESC LIMIT ?
-		), `
-		args = append(args, agentID, agentID, limit)
-		messageEntries = `SELECT * FROM recent UNION ALL ` + messageEntries + ` AND NOT (SELECT fixed_utc FROM message_format)`
+	args := []any{sql.Named("agent", agentID), sql.Named("limit", limit)}
+	recent := messages + ` AND ` + transcriptUTC
+	before := ""
+	if beforeID != "" {
+		cursor := transcriptMessage + ` WHERE kind='message' AND parent_id=:agent AND id=:before`
+		if strings.HasPrefix(beforeID, "goal:") {
+			cursor += ` UNION ALL ` + transcriptGoal + ` AND resources.id=substr(:before,6) LIMIT 1`
+		}
+		query += `anchor AS MATERIALIZED (` + transcriptPositions(cursor) + `), `
+		args = append(args, sql.Named("before", beforeID))
+		// Convert the anchor (including a goal or imported row) to the index's
+		// UTC format so the ordinary message scan can start at the cursor.
+		recent += ` AND (created_at,id)<(
+			SELECT substr(position,1,10)||' '||substr(position,12)||'+00:00',id FROM anchor
+		)`
+		before = ` WHERE (position,id)<(SELECT position,id FROM anchor)`
 	}
-	query += `entries AS (` + messageEntries + `
-		UNION ALL
-		SELECT 'goal:' || id, id AS resource_id, 'goal_history' AS kind, data->>'updatedAt' AS instant, true AS goal
-		FROM resources WHERE kind='goal_history' AND parent_id=?
-		AND (data->>'status') IN ('complete','cancelled','superseded')
-	), fractions AS (
-		SELECT *, CASE WHEN substr(instant,20,1)='.' THEN substr(instant,21) ELSE substr(instant,20) END AS fraction_zone FROM entries
-	), parts AS (
-		SELECT *, ltrim(fraction_zone,'0123456789') AS zone,
-		 substr(fraction_zone,1,length(fraction_zone)-length(ltrim(fraction_zone,'0123456789'))) AS fraction FROM fractions
-	), transcript AS (
-		SELECT id,resource_id,kind,goal,
-		 strftime('%Y-%m-%dT%H:%M:%S',substr(instant,1,19)||zone) || '.' || substr(fraction||'000000000',1,9) AS position
-		 FROM parts
-	)`
-	args = append(args, agentID, agentID)
-	if beforeID == "" {
-		query += `, page AS MATERIALIZED (SELECT * FROM transcript ORDER BY position DESC,id DESC LIMIT ?)`
-	} else {
-		query += `, anchor AS (SELECT id,position FROM transcript WHERE id=?)
-		, page AS MATERIALIZED (SELECT t.* FROM transcript t, anchor a
-		WHERE t.position<a.position OR (t.position=a.position AND t.id<a.id)
-		ORDER BY t.position DESC,t.id DESC LIMIT ?)`
-		args = append(args, beforeID)
-	}
-	args = append(args, limit)
+	query += `recent AS (` + recent + ` ORDER BY created_at DESC,id DESC LIMIT :limit),
+		entries AS (
+			SELECT * FROM recent
+			UNION ALL ` + messages + ` AND NOT ` + transcriptUTC + `
+			UNION ALL ` + transcriptGoal + `
+		), page AS MATERIALIZED (` + transcriptPositions("SELECT * FROM entries") + before + `
+			ORDER BY position DESC,id DESC LIMIT :limit
+		)`
 	projection, projectionArgs := resourceProjection(fields)
 	// Goal snapshots retain their full serialized content as a synthetic message.
 	query += ` SELECT p.id, CASE WHEN p.goal THEN r.data ELSE (` + projection + `) END, p.goal

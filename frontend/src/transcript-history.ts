@@ -101,7 +101,8 @@ export function useTranscriptHistory(
             }
           });
       },
-      { rootMargin: "160px 0px 0px" },
+      // Start fetching before the reader reaches the end of the loaded page.
+      { rootMargin: "1200px 0px 0px" },
     );
     observer.observe(sentinel.current);
     return () => observer.disconnect();

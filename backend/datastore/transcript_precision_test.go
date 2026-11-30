@@ -38,6 +38,10 @@ func testTranscriptTimestampPrecision(t *testing.T, oldInstant, newInstant strin
 	if err != nil || len(first) != 2 || first[0]["id"] != "a-new" || first[1]["id"] != "goal:goal" {
 		t.Fatal("timestamp precision lost", first, err)
 	}
+	beforeMessage, err := store.TranscriptBefore("agent", 2, "a-new")
+	if err != nil || len(beforeMessage) != 2 || beforeMessage[0]["id"] != "goal:goal" || beforeMessage[1]["id"] != "z-old" {
+		t.Fatal("message cursor lost or reordered an entry", beforeMessage, err)
+	}
 	second, err := store.TranscriptBefore("agent", 2, "goal:goal")
 	if err != nil || len(second) != 2 || second[0]["id"] != "z-old" || second[1]["id"] != "oldest" {
 		t.Fatal("cursor lost or reordered a message", second, err)

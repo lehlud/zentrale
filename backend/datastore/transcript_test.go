@@ -102,3 +102,30 @@ func TestTranscriptPaginatesCompletedGoalsWithMessages(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkTranscriptBeforeLargeHistory(b *testing.B) {
+	store, err := Open("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.db.Exec(`WITH RECURSIVE sequence(n) AS (
+		VALUES(0) UNION ALL SELECT n+1 FROM sequence WHERE n<69999
+	)
+	INSERT INTO resources(kind,id,parent_id,data,created_at)
+	SELECT 'message', printf('m-%06d',n), 'agent',
+		json_object('id',printf('m-%06d',n),'role','assistant','content','Visible response','wire',?),
+		'2026-01-01 00:00:00.'||printf('%09d',n)||'+00:00'
+	FROM sequence`, strings.Repeat("provider wire ", 100)); err != nil {
+		b.Fatal(err)
+	}
+	fields := []string{"id", "role", "content"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		page, err := store.TranscriptBeforeFields("agent", 100, "m-035000", fields)
+		if err != nil || len(page) != 100 || page[0]["id"] != "m-034999" {
+			b.Fatal("unexpected scrollback page", len(page), err)
+		}
+	}
+}

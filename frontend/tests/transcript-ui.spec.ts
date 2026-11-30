@@ -499,8 +499,10 @@ test("scrollback uses stable cursors and long transcripts keep expensive rendere
     .poll(() => page.locator("[data-transcript-item]").count())
     .toBe(100);
   expect(await page.locator('[data-rendered="true"]').count()).toBeLessThan(50);
+  expect(state.cursors).toEqual([]);
   for (let pageIndex = 0; pageIndex < 3; pageIndex++) {
-    await page.evaluate(() => scrollTo(0, 0));
+    // The first request should start well before the loaded history runs out.
+    await page.evaluate((offset) => scrollTo(0, offset), pageIndex ? 0 : 850);
     await expect.poll(() => state.cursors.length).toBe(pageIndex + 1);
     await expect
       .poll(() => page.locator("[data-transcript-item]").count())
