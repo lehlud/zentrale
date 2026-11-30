@@ -85,7 +85,7 @@ type ModelChoiceFormProps = {
   value: ModelChoice;
   role?: "main" | "approver" | "humanizer" | "policy_handover";
   projectId?: string;
-  onApply: (choice: ModelChoice) => void | Promise<void>;
+  onApply: (choice: ModelChoice, model?: LanguageModel) => void | Promise<void>;
 };
 
 export function ModelChooser({
@@ -95,15 +95,15 @@ export function ModelChooser({
   ...form
 }: Omit<ModelChoiceFormProps, "onApply"> & {
   title: string;
-  onChange: (choice: ModelChoice) => void;
+  onChange: (choice: ModelChoice, model?: LanguageModel) => void;
   onClose: () => void;
 }) {
   return (
     <Inspect title={title} onClose={onClose} placement="top">
       <ModelChoiceForm
         {...form}
-        onApply={(choice) => {
-          onChange(choice);
+        onApply={(choice, model) => {
+          onChange(choice, model);
           onClose();
         }}
       />
@@ -121,6 +121,7 @@ export function ModelChoiceForm({
   const { t } = useI18n();
   const action = useAction();
   const [draft, setDraft] = useState(value);
+  const [catalogModel, setCatalogModel] = useState<LanguageModel>();
   const [providerId, setProviderId] = useState(
     providers.some((provider) => provider.id === value.providerId)
       ? value.providerId
@@ -164,14 +165,15 @@ export function ModelChoiceForm({
           providerId={providerId}
           projectId={projectId}
           value={draft}
-          onChoose={(choice) =>
+          onChoose={(model) => {
+            setCatalogModel(model);
             setDraft((previous) =>
-              previous.providerId === choice.providerId &&
-              previous.modelId === choice.modelId
+              previous.providerId === providerId &&
+              previous.modelId === model.id
                 ? previous
-                : choice,
-            )
-          }
+                : { providerId, modelId: model.id, reasoningLevel: "" },
+            );
+          }}
         />
       )}
       {role !== "humanizer" &&
@@ -193,7 +195,7 @@ export function ModelChoiceForm({
         onPress={() =>
           action.run(
             async () => {
-              await onApply(draft);
+              await onApply(draft, catalogModel);
             },
             "default",
             { announce: false },
@@ -215,11 +217,16 @@ function ModelChoiceList({
   providerId: string;
   projectId?: string;
   value: ModelChoice;
-  onChoose: (value: ModelChoice) => void;
+  onChoose: (model: LanguageModel) => void;
 }) {
   const { t, numberLocale } = useI18n();
   const api = useAPI();
   const models = useModels(providerId, undefined, projectId);
+
+  function choose(id: string) {
+    const model = models.data?.models.find((candidate) => candidate.id === id);
+    if (model) onChoose(model);
+  }
 
   return (
     <div className="space-y-4">
@@ -258,16 +265,9 @@ function ModelChoiceList({
             }
 
             const [key] = keys;
-            if (key !== undefined)
-              onChoose({
-                providerId,
-                modelId: String(key),
-                reasoningLevel: "",
-              });
+            if (key !== undefined) choose(String(key));
           }}
-          onAction={(key) =>
-            onChoose({ providerId, modelId: String(key), reasoningLevel: "" })
-          }
+          onAction={(key) => choose(String(key))}
           className="max-h-none"
         >
           {models.data.models.map((model) => (

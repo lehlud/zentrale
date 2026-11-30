@@ -42,6 +42,18 @@ func (builder *schemaBuilder) selectedModelContextWindow(params graphql.ResolveP
 	source, _ := params.Source.(map[string]any)
 	providerID, _ := source["providerId"].(string)
 	modelID, _ := source["modelId"].(string)
+	owner, _ := source["chatOwnerId"].(string)
+	if providerID == "" && modelID == "" && owner != "" {
+		defaults, err := builder.server.Engine.EffectiveModelDefaults(agent.ChatModels, owner)
+		if err != nil {
+			return nil, err
+		}
+		choice := defaults.Main
+		if source["role"] == "approver" {
+			choice = defaults.Approver
+		}
+		providerID, modelID = choice.ProviderID, choice.ModelID
+	}
 	if providerID == "" || modelID == "" {
 		return nil, nil
 	}

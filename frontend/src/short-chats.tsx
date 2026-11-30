@@ -5,7 +5,7 @@ import { AgentComposer } from "./agent-composer";
 import { AgentView } from "./agent-view";
 import { useAPI, useQuery } from "./api";
 import { ChatModelSelect, chatModelFields } from "./chat-model-select";
-import type { ModelChoice, ModelProvider } from "./generated";
+import type { LanguageModel, ModelChoice, ModelProvider } from "./generated";
 import { Icon } from "./icons";
 import { modelSelectionKey, type ModelSelection } from "./model-selection";
 import { ModelChooser } from "./models";
@@ -31,6 +31,7 @@ function NewShortChat() {
   const { t } = useI18n();
   const draftURL = location.href;
   const [choice, setChoice] = useState<ModelSelection>();
+  const [catalogModel, setCatalogModel] = useState<LanguageModel>();
   const [picking, setPicking] = useState(false);
   const { data, error } = useQuery<{
     shortChatModelOptions: {
@@ -53,19 +54,26 @@ function NewShortChat() {
     (provider) => provider.id === choice?.providerId,
   );
   const presets = options?.presets ?? [];
-  const selected =
+  const preset =
     choice &&
-    (presets.find(
+    presets.find(
       (preset) => modelSelectionKey(preset) === modelSelectionKey(choice),
-    ) ??
-      (privateProvider
-        ? {
-            ...choice,
-            providerName: privateProvider.name,
-            displayName: choice.modelId,
-            contextWindow: null,
-          }
-        : undefined));
+    );
+  const model =
+    catalogModel?.providerId === choice?.providerId &&
+    catalogModel?.id === choice?.modelId
+      ? catalogModel
+      : undefined;
+  const personalChoice =
+    !preset && choice && privateProvider
+      ? {
+          ...choice,
+          providerName: privateProvider.name,
+          displayName: model?.name || choice.modelId,
+          contextWindow: model?.contextWindow ?? null,
+        }
+      : undefined;
+  const selected = preset ?? personalChoice;
 
   return (
     <section data-short-chat-draft>
@@ -74,9 +82,7 @@ function NewShortChat() {
         {options && (
           <div className="min-w-0 max-w-[70%]">
             <ChatModelSelect
-              presets={
-                selected && privateProvider ? [selected, ...presets] : presets
-              }
+              presets={personalChoice ? [personalChoice, ...presets] : presets}
               value={selected ?? options.defaults.main}
               onChange={setChoice}
             />
@@ -93,7 +99,10 @@ function NewShortChat() {
           title={t("Persönliches Modell")}
           providers={privateProviders}
           value={choice ?? { providerId: "", modelId: "", reasoningLevel: "" }}
-          onChange={setChoice}
+          onChange={(choice, model) => {
+            setChoice(choice);
+            if (model) setCatalogModel(model);
+          }}
           onClose={() => setPicking(false)}
         />
       )}

@@ -48,6 +48,12 @@ func requestedResourceFields(info graphql.ResolveInfo, provider bool) []string {
 	if selected["change"] || selected["changes"] || selected["activities"] || selected["lineageId"] {
 		selected["id"] = true
 	}
+	if selected["contextWindow"] {
+		selected["providerId"] = true
+		selected["modelId"] = true
+		selected["chatOwnerId"] = true
+		selected["role"] = true
+	}
 
 	if provider {
 		if selected["connected"] || selected["accountLabel"] {

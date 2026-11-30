@@ -223,7 +223,11 @@ func TestPersonalProviderDefaultsApplyOnlyWithinTheirOwnerScope(t *testing.T) {
 		if err := store.Save("provider", provider.ID, "", provider); err != nil {
 			t.Fatal(err)
 		}
-		model := domain.LanguageModel{ID: "example", ProviderID: provider.ID}
+		window := 128000
+		if provider.OwnerID != "" {
+			window = 256000
+		}
+		model := domain.LanguageModel{ID: "example", ProviderID: provider.ID, ContextWindow: window}
 		if err := store.Save("model", provider.ID+":"+model.ID, provider.ID, model); err != nil {
 			t.Fatal(err)
 		}
@@ -256,6 +260,26 @@ func TestPersonalProviderDefaultsApplyOnlyWithinTheirOwnerScope(t *testing.T) {
 	if err != nil || choices.Main != private || choices.Approver != private {
 		t.Fatalf("short chat did not use personal defaults: %+v, %v", choices, err)
 	}
+	const chatContext = `query($id:String!){
+		agent(id:$id){modelId contextWindow}
+		shortChat(id:$id){contextWindow}
+		shortChats{contextWindow}
+	}`
+	chatVariables := map[string]any{"id": chat["id"]}
+	checkContext := func(limit float64) {
+		t.Helper()
+		data := requireData(t, admin.query(t, chatContext, chatVariables))
+		if data["agent"].(map[string]any)["modelId"] != "" {
+			t.Fatal("chat should inherit the default model", data)
+		}
+		for _, row := range []any{data["agent"], data["shortChat"], data["shortChats"].([]any)[0]} {
+			if row.(map[string]any)["contextWindow"] != limit {
+				t.Fatal("incorrect chat context window", data)
+			}
+		}
+	}
+	checkContext(256000)
+	rejectSettings(t, bob, chatContext, chatVariables)
 
 	project := domain.Project{ID: "defaults-project", OwnerID: domain.InitialUserID, MemberIDs: []string{bobID}}
 	if err := store.Save("project", project.ID, "", project); err != nil {
@@ -290,6 +314,7 @@ func TestPersonalProviderDefaultsApplyOnlyWithinTheirOwnerScope(t *testing.T) {
 	if defaults, err := admin.engine.EffectiveModelDefaults(agent.ChatModels, domain.InitialUserID); err != nil || defaults != globalDefaults {
 		t.Fatalf("removed personal model did not fall back: %+v, %v", defaults, err)
 	}
+	checkContext(128000)
 }
 
 func TestScopedModelSettings(t *testing.T) {

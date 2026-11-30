@@ -26,6 +26,50 @@ const betaB = {
 };
 const presets = [alpha, betaA, betaB];
 
+test("a private model shows its catalog context limit in the chat draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  const model = {
+    id: "private-code",
+    providerId: "private-provider",
+    name: "Private Code",
+    contextWindow: 262144,
+    reasoningLevels: [],
+  };
+  function resolve(query: string) {
+    if (query.includes("status{")) return { status: adminStatus };
+    if (query.includes("shortChatModelOptions")) {
+      return {
+        shortChatModelOptions: { presets, defaults: { main: alpha } },
+        modelProviders: [
+          { id: model.providerId, name: "Private", personal: true },
+        ],
+      };
+    }
+    if (query.includes("models(providerId:")) return { models: [model] };
+    if (query.includes("model(providerId:")) return { model };
+    return config;
+  }
+  await installPushFixture(page, resolve);
+  await page.route("**/graphql", async (route) => {
+    const { query } = route.request().postDataJSON();
+    await route.fulfill({ json: { data: resolve(query) } });
+  });
+
+  await page.goto("/#/chats");
+  await page
+    .getByRole("button", { name: "Persönliches Modell", exact: true })
+    .click();
+  const chooser = page.getByRole("dialog", { name: "Persönliches Modell" });
+  await chooser.getByRole("option", { name: /Private Code/ }).click();
+  await chooser.getByRole("button", { name: "Auswahl übernehmen" }).click();
+  await page.getByRole("button", { name: "Kontextfenster" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Kontextfenster" }),
+  ).toContainText("262.144");
+});
+
 test("chat model popover uses catalog names and disambiguates by provider", async ({
   page,
 }) => {
