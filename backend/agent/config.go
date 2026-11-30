@@ -242,6 +242,14 @@ func (engine *Engine) SaveProjectContext(ctx context.Context, project domain.Pro
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return project, err
+	} else {
+		deleting, err := engine.Store.ProjectDeletionPending(ctx, project.ID)
+		if err != nil {
+			return project, err
+		}
+		if deleting {
+			return project, errors.New("this project is being removed")
+		}
 	}
 
 	if project.ManagedWorkspace || project.Directory == "" {

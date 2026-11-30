@@ -22,7 +22,10 @@ func (engine *Engine) projectEnvironmentAvailable(projectID string) error {
 	}
 	if projectID != "" {
 		var project domain.Project
-		if err := engine.Store.Load("project", projectID, &project); err == nil && project.Archived {
+		if err := engine.Store.Load("project", projectID, &project); err != nil {
+			return err
+		}
+		if project.Archived {
 			return errors.New("project is archived")
 		}
 	}

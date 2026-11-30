@@ -118,19 +118,20 @@ type Engine struct {
 	subscribers   map[chan domain.Event]bool
 	liveResponses map[string]domain.LiveResponse
 
-	configMu          sync.Mutex
-	projectGates      keylock.Group
-	projectOperations map[string]domain.Project // Protected by configMu; remote Git operations release the global mutex.
-	attachmentGate    chan struct{}
-	sideSlots         chan struct{}
-	questionMu        sync.Mutex
-	teamworkMu        sync.Mutex // Short atomic board transitions, never inference or remote work.
-	reviewGates       sync.Map   // Shared approver ID -> cancellable review semaphore.
-	inferenceMu       sync.Mutex
-	inferencePrefixes map[string]inferencePrefix
-	usageReservations usageReservations
-	clarificationMu   sync.Mutex
-	sandboxMu         sync.Mutex
+	configMu            sync.Mutex
+	projectGates        keylock.Group
+	projectOperations   map[string]domain.Project // Protected by configMu; remote Git operations release the global mutex.
+	projectDeletionWake chan struct{}
+	attachmentGate      chan struct{}
+	sideSlots           chan struct{}
+	questionMu          sync.Mutex
+	teamworkMu          sync.Mutex // Short atomic board transitions, never inference or remote work.
+	reviewGates         sync.Map   // Shared approver ID -> cancellable review semaphore.
+	inferenceMu         sync.Mutex
+	inferencePrefixes   map[string]inferencePrefix
+	usageReservations   usageReservations
+	clarificationMu     sync.Mutex
+	sandboxMu           sync.Mutex
 
 	sourcePreparations sync.Map // Workspace directory -> checkout semaphore.
 	vmOperations       sync.Map // Main agent and machine -> environment lifecycle.
@@ -154,6 +155,7 @@ func New(store *datastore.Instance, providerClient providers.Client) (*Engine, e
 		connections:          make(map[string]*agentConnection),
 		preparing:            make(map[string]int),
 		editorPreparing:      make(map[string]int),
+		projectDeletionWake:  make(chan struct{}, 1),
 		catalogRevisions:     make(map[string]uint64),
 		Provider:             providerClient,
 		Catalog:              modelcatalog.New(),
@@ -211,6 +213,7 @@ func New(store *datastore.Instance, providerClient providers.Client) (*Engine, e
 	engine.workers.Go(engine.superviseVMs)
 	engine.workers.Go(engine.prewarmLocalShortChatBase)
 	engine.workers.Go(engine.cleanupDeletedVMs)
+	engine.workers.Go(engine.purgeDeletedProjects)
 	engine.workers.Go(engine.superviseDaemonStops)
 	engine.workers.Go(func() { hostedClient.RecoverPredictions(ctx) })
 

@@ -1,6 +1,12 @@
 package datastore
 
-import "testing"
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"testing"
+)
 
 func TestRemoveProjectCascadesAndPreservesOtherResources(t *testing.T) {
 	store, err := Open("")
@@ -77,29 +83,70 @@ func TestRemoveProjectCascadesAndPreservesOtherResources(t *testing.T) {
 	}
 }
 
-func TestRemoveProjectRollsBackAgentDeletionOnFailure(t *testing.T) {
-	store, err := Open("")
+func TestProjectDeletionResumesAfterInterruptedBatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.sqlite")
+	store, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { _ = store.Close() })
 	if err := store.Save("project", "project", "", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save("agent", "agent", "project", map[string]any{"projectId": "project"}); err != nil {
+	if err := store.Save("agent", "agent", "", map[string]any{"projectId": "project"}); err != nil {
 		t.Fatal(err)
 	}
-	// Fail after the agent DELETE, proving that it rolls back with the project.
-	if _, err := store.db.Exec(`DROP TABLE events`); err != nil {
+	for n := range deletionRows + 1 {
+		if _, err := store.AppendEvent("message", "agent", fmt.Sprint(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Stop the second batch after the first one already committed.
+	if _, err := store.db.Exec(`CREATE TRIGGER interrupt_deletion BEFORE DELETE ON events
+		WHEN old.id>` + fmt.Sprint(deletionRows) + ` BEGIN SELECT RAISE(ABORT, 'interrupted cleanup'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RemoveProject("project"); err == nil {
-		t.Fatal("expected database failure")
+	if err := store.BeginProjectDeletion("project"); err != nil {
+		t.Fatal(err)
 	}
 	for _, kind := range []string{"project", "agent"} {
 		var value map[string]any
-		if err := store.Load(kind, kind, &value); err != nil {
-			t.Fatal("partial deletion", kind, err)
+		if err := store.Load(kind, kind, &value); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("deleted scope is still visible", kind, err)
 		}
+	}
+	if err := store.PurgeDeletedProject(t.Context(), "project"); err == nil {
+		t.Fatal("expected interrupted cleanup")
+	}
+	events, err := store.Events(0, deletionRows+1)
+	if err != nil || len(events) != 1 {
+		t.Fatal("first batch did not commit", len(events), err)
+	}
+	if _, err := store.AppendEvent("message", "other-agent", "{}"); err != nil {
+		t.Fatal("unrelated write failed", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := store.PendingProjectDeletions(t.Context())
+	if err != nil || len(ids) != 1 || ids[0] != "project" {
+		t.Fatal("missing deletion after restart", ids, err)
+	}
+	if _, err := store.db.Exec("DROP TRIGGER interrupt_deletion"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PurgeDeletedProject(t.Context(), "project"); err != nil {
+		t.Fatal(err)
+	}
+	events, err = store.Events(0, 10)
+	if err != nil || len(events) != 1 || events[0].AgentID != "other-agent" {
+		t.Fatal("remaining events", events, err)
+	}
+	if pending, err := store.ProjectDeletionPending(t.Context(), "project"); err != nil || pending {
+		t.Fatal("deletion did not finish", pending, err)
 	}
 }

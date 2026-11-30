@@ -2,9 +2,14 @@ package agent
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lehlud/zentrale/datastore"
 	"github.com/lehlud/zentrale/domain"
 )
 
@@ -38,6 +43,9 @@ func TestProjectDeletionIncludesAllAgentFamiliesAndSources(t *testing.T) {
 		if err := engine.Store.Load("agent", id, &record); err == nil {
 			t.Fatal("orphaned agent", id)
 		}
+	}
+	waitForProjectPurge(t, engine, main.ProjectID)
+	for _, id := range []string{main.ID, main.ApproverID, child.ID, child.ApproverID, second.ID, second.ApproverID} {
 		history, err := engine.loadHistory(id)
 		if err != nil || len(history) != 0 {
 			t.Fatal("orphaned history", id, err)
@@ -62,6 +70,76 @@ func TestProjectDeletionIncludesAllAgentFamiliesAndSources(t *testing.T) {
 			t.Fatal("shared record removed", item, err)
 		}
 	}
+}
+
+func TestProjectDeletionAllowsOtherProjectsToWriteDuringPurge(t *testing.T) {
+	engine, main := testEngine(t, nil)
+	if err := engine.Store.Save("project", "unrelated", "", domain.Project{ID: "unrelated"}); err != nil {
+		t.Fatal(err)
+	}
+	writes := make([]datastore.ResourceWrite, 8192)
+	for n := range writes {
+		writes[n] = datastore.ResourceWrite{
+			Kind: "message", ID: fmt.Sprint(n), Parent: main.ID,
+			Value: domain.Message{Content: "private project history"},
+		}
+	}
+	if err := engine.Store.SaveResources(writes); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Delete("project", main.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := engine.Store.ProjectDeletionPending(t.Context(), main.ProjectID)
+	if err != nil || !pending {
+		t.Fatal("deletion request waited for the purge", pending, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var value domain.Message
+		err := engine.Store.Load("message", "0", &value)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background purge did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	other, err := engine.Create("unrelated", "Unrelated conversation", main.ProviderID, "approver-provider", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(other.ID, "user", "new message", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := engine.Store.ProjectDeletionPending(t.Context(), main.ProjectID); err != nil || !pending {
+		t.Fatal("unrelated write did not finish during the purge", pending, err)
+	}
+	waitForProjectPurge(t, engine, main.ProjectID)
+	history, err := engine.loadHistory(other.ID)
+	if err != nil || len(history) != 1 || history[0].Content != "new message" {
+		t.Fatal("unrelated message was lost", history, err)
+	}
+}
+
+func waitForProjectPurge(t *testing.T, engine *Engine, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		pending, err := engine.Store.ProjectDeletionPending(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !pending {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("background purge did not finish")
 }
 
 func TestProjectDeletionRejectsBusyWorkBeforeDeletingAnyFamily(t *testing.T) {
