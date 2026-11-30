@@ -99,9 +99,10 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 			"beforeId": {Type: graphql.String, DefaultValue: ""},
 		},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			rows, err := server.Store.TranscriptBeforeFields(params.Args["agentId"].(string), 100, params.Args["beforeId"].(string), requestedResourceFields(params.Info, false))
+			agentID := params.Args["agentId"].(string)
+			rows, err := server.Store.TranscriptBeforeFields(agentID, 100, params.Args["beforeId"].(string), requestedResourceFields(params.Info, false))
 			if err == nil {
-				err = server.attachFileChanges(rows, params.Info)
+				err = server.attachFileChanges(agentID, rows, params.Info)
 			}
 
 			return rows, err

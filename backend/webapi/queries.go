@@ -281,7 +281,7 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 					server.applyLiveAgentStatus(rows...)
 				}
 				if err == nil && kind == "message" {
-					err = server.attachFileChanges(rows, params.Info)
+					err = server.attachFileChanges(*parent, rows, params.Info)
 				}
 
 				if kind == "provider" {

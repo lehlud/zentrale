@@ -116,7 +116,7 @@ func (server *Server) archiveTranscript(ctx context.Context, root domain.Agent, 
 			}
 		}
 		for batch := range slices.Chunk(thread.Messages, 100) {
-			if err := server.enrichMessages(batch, true, []string{"path", "kind", "patch", "added", "removed", "truncated", "notice"}); err != nil {
+			if err := server.enrichMessages(thread.ID, batch, true, []string{"path", "kind", "patch", "added", "removed", "truncated", "notice"}); err != nil {
 				return archive, err
 			}
 		}

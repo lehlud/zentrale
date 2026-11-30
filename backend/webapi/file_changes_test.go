@@ -111,6 +111,11 @@ func TestOnePatchMessageReturnsEveryFileChangeInOneBatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := fixture.engine.Store.Save("file_change", "foreign", "other", domain.FileChange{
+		ID: "foreign", MessageID: "patch", AgentID: "other", Path: "other.py",
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := fixture.engine.Store.Save(
 		"message",

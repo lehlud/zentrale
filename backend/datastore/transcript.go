@@ -19,9 +19,27 @@ func (instance *Instance) TranscriptBeforeFields(agentID string, limit int, befo
 	if limit < 1 || limit > 100 {
 		limit = 100
 	}
-	query := `WITH entries AS (
-		SELECT id, id AS resource_id, 'message' AS kind, created_at AS instant, false AS goal
-		FROM resources WHERE kind='message' AND parent_id=?
+	messageEntries := `SELECT id,id AS resource_id,'message' AS kind,created_at AS instant,false AS goal
+		FROM resources INDEXED BY resource_parent WHERE kind='message' AND parent_id=?`
+	query := "WITH "
+	args := []any{}
+	if beforeID == "" {
+		// Ordinary writes use one fixed-width UTC format and the parent index
+		// already sorts them chronologically. Imported times can have a
+		// different precision or offset, so check using the covering index
+		// before limiting the messages that will be merged with goals.
+		query += `message_format AS MATERIALIZED (
+			SELECT NOT EXISTS (
+				SELECT 1 FROM resources INDEXED BY resource_parent WHERE kind='message' AND parent_id=?
+				AND NOT (length(created_at)=35 AND substr(created_at,11,1)=' ' AND substr(created_at,30)='+00:00')
+			) AS fixed_utc
+		), recent AS (` + messageEntries + ` AND (SELECT fixed_utc FROM message_format)
+			ORDER BY created_at DESC,id DESC LIMIT ?
+		), `
+		args = append(args, agentID, agentID, limit)
+		messageEntries = `SELECT * FROM recent UNION ALL ` + messageEntries + ` AND NOT (SELECT fixed_utc FROM message_format)`
+	}
+	query += `entries AS (` + messageEntries + `
 		UNION ALL
 		SELECT 'goal:' || id, id AS resource_id, 'goal_history' AS kind, data->>'updatedAt' AS instant, true AS goal
 		FROM resources WHERE kind='goal_history' AND parent_id=?
@@ -36,7 +54,7 @@ func (instance *Instance) TranscriptBeforeFields(agentID string, limit int, befo
 		 strftime('%Y-%m-%dT%H:%M:%S',substr(instant,1,19)||zone) || '.' || substr(fraction||'000000000',1,9) AS position
 		 FROM parts
 	)`
-	args := []any{agentID, agentID}
+	args = append(args, agentID, agentID)
 	if beforeID == "" {
 		query += `, page AS MATERIALIZED (SELECT * FROM transcript ORDER BY position DESC,id DESC LIMIT ?)`
 	} else {

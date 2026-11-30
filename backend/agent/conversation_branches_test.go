@@ -150,7 +150,7 @@ func TestConversationForkAttachmentsSurviveSourceDeletion(t *testing.T) {
 	if err := engine.StopAndDeleteAgent(t.Context(), chat.ID); err != nil {
 		t.Fatal(err)
 	}
-	changes, err := engine.Store.MessageFileChanges([]string{history[1].ID}, nil)
+	changes, err := engine.Store.MessageFileChanges(branch.ID, []string{history[1].ID}, nil)
 	if err != nil || len(changes) != 1 || changes[0]["agentId"] != branch.ID || changes[0]["patch"] != "+example" {
 		t.Fatalf("historical diff was not preserved: %+v, %v", changes, err)
 	}

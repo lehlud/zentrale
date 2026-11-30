@@ -9,17 +9,17 @@ import (
 
 // Diffs are UI records, not part of the provider transcript. Load them once per
 // requested message batch, rather than issuing a query for each nested field.
-func (server *Server) attachFileChanges(messages []map[string]any, info graphql.ResolveInfo) error {
+func (server *Server) attachFileChanges(agentID string, messages []map[string]any, info graphql.ResolveInfo) error {
 	fields := nestedResourceFields(info, "change")
 	for _, field := range nestedResourceFields(info, "changes") {
 		if !slices.Contains(fields, field) {
 			fields = append(fields, field)
 		}
 	}
-	return server.enrichMessages(messages, nestedResourceFields(info, "activities") != nil, fields)
+	return server.enrichMessages(agentID, messages, nestedResourceFields(info, "activities") != nil, fields)
 }
 
-func (server *Server) enrichMessages(messages []map[string]any, activities bool, fields []string) error {
+func (server *Server) enrichMessages(agentID string, messages []map[string]any, activities bool, fields []string) error {
 	ids := make([]string, 0, len(messages))
 	for _, message := range messages {
 		if id, ok := message["id"].(string); ok {
@@ -57,7 +57,7 @@ func (server *Server) enrichMessages(messages []map[string]any, activities bool,
 		fields = append(fields, "messageId")
 	}
 
-	changes, err := server.Store.MessageFileChanges(ids, fields)
+	changes, err := server.Store.MessageFileChanges(agentID, ids, fields)
 	if err != nil {
 		return err
 	}

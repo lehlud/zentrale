@@ -1,22 +1,33 @@
 package datastore
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 func TestTranscriptOrdersNanosecondsAndTimezonesAcrossCursorPages(t *testing.T) {
+	for _, stamps := range []struct {
+		format string
+		first  string
+		last   string
+	}{
+		{"fixed UTC", "2026-01-01 00:00:00.123456100+00:00", "2026-01-01 00:00:00.123456300+00:00"},
+		{"mixed zones", "2026-01-01 00:00:00.1234561Z", "2025-12-31T22:00:00.1234563-02:00"},
+	} {
+		t.Run(stamps.format, func(t *testing.T) {
+			testTranscriptTimestampPrecision(t, stamps.first, stamps.last)
+		})
+	}
+}
+
+func testTranscriptTimestampPrecision(t *testing.T, oldInstant, newInstant string) {
+	t.Helper()
 	store, err := Open("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for _, item := range []struct{ id, instant string }{{"z-old", "2026-01-01T00:00:00.123456100Z"}, {"a-new", "2026-01-01T00:00:00.123456300Z"}} {
-		instant, err := time.Parse(time.RFC3339Nano, item.instant)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.db.Exec(`INSERT INTO resources(kind,id,parent_id,data,created_at) VALUES ('message',?,'agent',json_object('id',?),?)`, item.id, item.id, instant); err != nil {
+	for _, item := range []struct{ id, instant string }{
+		{"oldest", "2026-01-01 00:00:00.000000000+00:00"}, {"z-old", oldInstant}, {"a-new", newInstant},
+	} {
+		if _, err := store.db.Exec(`INSERT INTO resources(kind,id,parent_id,data,created_at) VALUES ('message',?,'agent',json_object('id',?),?)`, item.id, item.id, item.instant); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -28,7 +39,7 @@ func TestTranscriptOrdersNanosecondsAndTimezonesAcrossCursorPages(t *testing.T) 
 		t.Fatal("timestamp precision lost", first, err)
 	}
 	second, err := store.TranscriptBefore("agent", 2, "goal:goal")
-	if err != nil || len(second) != 1 || second[0]["id"] != "z-old" {
+	if err != nil || len(second) != 2 || second[0]["id"] != "z-old" || second[1]["id"] != "oldest" {
 		t.Fatal("cursor lost or reordered a message", second, err)
 	}
 }
