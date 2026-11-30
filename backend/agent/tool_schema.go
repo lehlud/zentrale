@@ -139,13 +139,13 @@ func integerProperty(minimum, maximum int) map[string]any {
 func executionTool() providers.Tool {
 	return providers.Tool{
 		Name: "exec_command",
-		Description: "Run a POSIX shell command in the remote project and sandbox. " +
+		Description: "Run a POSIX shell command in the remote sandbox, starting in the project directory. " +
 			"Choose an explicit finite timeout_ms appropriate for this command, including background and interactive jobs. " +
 			"Network and exceptional execution are reviewed independently for each call. " +
 			"Long commands return a jobId. Set interactive=true to keep stdin open, or tty=true for a real terminal. " +
 			"Use write_stdin for input or polling. job_wait/job_logs return only unread output with nextCursor.",
 		Schema: objectSchema(map[string]any{
-			"cmd":       textProperty("Shell command. Batch independent inspections when their inputs are already known."),
+			"cmd":       textProperty("Shell command using project-relative paths. Use cd only to switch to a different directory. Batch independent inspections when their inputs are already known."),
 			"machineId": textProperty("Optional exact assigned machine for this job; does not change the agent's default machine."),
 			"gpu": map[string]any{
 				"type":        "boolean",

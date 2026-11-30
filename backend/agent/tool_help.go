@@ -40,7 +40,7 @@ update_plan {explanation?,plan:[{step,status:pending|in_progress|completed}]}
 create_goal {objective} (one unfinished goal per agent; stay within user scope)
 get_goal {} (current goal, evidence and blocked-audit progress)
 update_goal {status:complete|blocked|paused,reason?} (requests independent review, never self-certifies completion)
-exec {command,timeout_ms,machineId?,gpu?,background?,outsideSandbox?,yield_time_ms?,interactive?,tty?,max_output_bytes?} (finite command lifetime; choose timeout_ms appropriate for each command, including background jobs)
+exec {command,timeout_ms,machineId?,gpu?,background?,outsideSandbox?,yield_time_ms?,interactive?,tty?,max_output_bytes?} (starts in the project directory; use cd only to change directories. Choose a finite timeout_ms appropriate for each command, including background jobs)
 write_stdin {id,chars?,eof?,yield_time_ms?,cursor?,max_output_bytes?} (use original network setting; actual input including controls and EOF requires independent approval)
 packages_install {packages:[string],timeout_ms} (requires network=true; installs Fedora RPMs in your persistent MicroVM; choose a finite installation deadline)
 microvm_info {} (reports your Fedora VM and its boot identity)
