@@ -159,6 +159,9 @@ func (instance *Instance) CreateConversationBranch(ctx context.Context, source, 
 	if err := copyBranchTranscriptDetails(tx, source.ID, branch.ID, ids); err != nil {
 		return domain.Agent{}, err
 	}
+	if err := copyBranchInferenceScope(tx, source.ID, branch.ID, len(messages)); err != nil {
+		return domain.Agent{}, err
+	}
 	if edit != nil {
 		if err := insertBranchResource(tx, "agent_input", edit.ID, branch.ID, resourceCreatedAt(), edit); err != nil {
 			return domain.Agent{}, err
@@ -169,6 +172,25 @@ func (instance *Instance) CreateConversationBranch(ctx context.Context, source, 
 	}
 
 	return branch, nil
+}
+
+func copyBranchInferenceScope(tx *sql.Tx, sourceID, branchID string, messageCount int) error {
+	var data string
+	err := tx.QueryRow(`SELECT data FROM resources WHERE kind='inference_scope' AND id=?`, sourceID).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	var scope domain.InferenceScope
+	if err := json.Unmarshal([]byte(data), &scope); err != nil {
+		return err
+	}
+	scope.AgentID = branchID
+	scope.WireStart = min(scope.WireStart, messageCount)
+	return insertBranchResource(tx, "inference_scope", branchID, branchID, resourceCreatedAt(), scope)
 }
 
 // The attachment copy is independent of the source. Keep the tool result URL

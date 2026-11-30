@@ -89,6 +89,9 @@ func restoreConversationBoundary(messages []domain.Message) []domain.Message {
 
 	for index := 0; index < len(messages); index++ {
 		message := messages[index]
+		if message.Role == "assistant" && message.Wire == "" && message.Content == "" && len(message.Attachments) == 0 {
+			continue
+		}
 		calls := storedCalls(message)
 		if message.Role != "assistant" || len(calls) == 0 {
 			if message.Role == "tool" {

@@ -362,6 +362,103 @@ func TestNativeCheckpointReplaySwitchAndUnsupportedFallback(t *testing.T) {
 	}
 }
 
+func TestProjectModelSwitchResumesWithoutSummarizingTheTranscript(t *testing.T) {
+	engine, record := testEngine(t, providerFunction(func(context.Context, providers.Request) (providers.Result, error) {
+		t.Fatal("switching a project model must not call a summarizer")
+		return providers.Result{}, nil
+	}))
+	ctx := t.Context()
+	previous := inferenceConfig{
+		Provider: domain.Provider{ID: "router", Kind: "openrouter"},
+		Model:    domain.LanguageModel{ID: "original", ContextWindow: 12000},
+	}
+	if _, _, err := engine.prepareContext(ctx, record, previous, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.note(record, "note_save", map[string]any{"title": "Checkpoint", "content": "Keep the saved test report."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(record.ID, "user", "Finish the pending task.", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for range recentProjectMessageLimit + 1 {
+		if err := engine.appendMessage(record.ID, "assistant", "Old observation available through thread history.", "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldWire := `{"role":"assistant","reasoning_content":"previous-provider reasoning","tool_calls":[{"id":"old","function":{"name":"read_file","arguments":"{}"}}]}`
+	if err := engine.appendMessage(record.ID, "assistant", "", oldWire, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(record.ID, "tool", "Latest completed inspection.", "", "old", "read_file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(record.ID, "user", "Resume after the model switch.", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := engine.loadHistory(record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.ContextStart = len(stored)
+	checkpoint := nativeContext{AgentID: record.ID, Owner: nativeContextOwner(previous), Start: record.ContextStart, Wire: `"previous-provider checkpoint"`}
+	if err := engine.Store.Save("native_context", record.ID, record.ID, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.saveAgentContext(record); err != nil {
+		t.Fatal(err)
+	}
+
+	next := inferenceConfig{
+		Provider: domain.Provider{ID: "openai-api", Kind: "openai"},
+		Model:    domain.LanguageModel{ID: "new-model", ContextWindow: 12000},
+	}
+	updated, view, err := engine.prepareContext(ctx, record, next, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := JSON(view)
+	if len(view) >= len(stored) || strings.Contains(text, "previous-provider") || updated.ContextStart != 0 {
+		t.Fatalf("destination saw stale or unbounded context: %+v", view)
+	}
+	for _, expected := range []string{"Finish the pending task.", "Keep the saved test report.", "Latest completed inspection.", "Resume after the model switch."} {
+		if !strings.Contains(text, expected) {
+			t.Fatalf("destination lost %q", expected)
+		}
+	}
+	if audit, err := engine.loadHistory(record.ID); err != nil || len(audit) != len(stored) || audit[len(audit)-3].Wire != oldWire {
+		t.Fatalf("stored transcript changed: %v", err)
+	}
+
+	newWire := responseCalls(providers.Call{ID: "new", Name: "read_file"}).Wire
+	if err := engine.appendMessage(record.ID, "assistant", "", newWire, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(record.ID, "tool", "New inspection.", "", "new", "read_file"); err != nil {
+		t.Fatal(err)
+	}
+	_, replay, err := engine.prepareContext(ctx, updated, next, false)
+	if err != nil || len(replay) < 2 || replay[len(replay)-2].Wire != newWire || replay[len(replay)-1].CallID != "new" || strings.Contains(JSON(replay), "previous-provider") {
+		t.Fatalf("current model tool pair or wire boundary lost on replay: %v", err)
+	}
+	if err := engine.appendMessage(record.ID, "user", "Keep this branch.", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	history, err := engine.loadHistory(record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, err := engine.BranchConversation(ctx, domain.InitialUserID, record.ID, history[len(history)-1].ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, branchView, err := engine.prepareContext(ctx, branch, next, false)
+	branchText := JSON(branchView)
+	if err != nil || strings.Contains(branchText, "previous-provider") || !strings.Contains(branchText, `"callId":"new"`) {
+		t.Fatalf("branch lost the model wire boundary: %v", err)
+	}
+}
+
 func TestProviderSwitchPreservesAnExplicitlyClearedContext(t *testing.T) {
 	engine, agent := testEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
 		if strings.Contains(JSON(request.Messages), "forgotten original") {

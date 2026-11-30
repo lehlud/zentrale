@@ -20,23 +20,26 @@ func (engine *Engine) prepareContext(
 	force bool,
 	promptTokens ...int,
 ) (domain.Agent, []domain.Message, error) {
-	agentRecord, err := engine.ensureInferenceScope(ctx, agentRecord, configuration)
-	if err != nil {
-		return agentRecord, nil, err
-	}
-
-	nativeWire, err := engine.loadNativeContext(&agentRecord, configuration)
-	if err != nil {
-		return agentRecord, nil, err
-	}
-
 	var history []domain.Message
 	var offset int
+	var err error
 	if agentRecord.Role == "approver" && !force {
 		history, offset, err = engine.Store.ReviewHistory(ctx, agentRecord.ID, reviewHistoryGroups)
 	} else {
 		history, err = engine.Store.MessageHistory(ctx, agentRecord.ID)
 	}
+	if err != nil {
+		return agentRecord, nil, err
+	}
+	agentRecord, wireStart, err := engine.ensureInferenceScope(ctx, agentRecord, configuration, history, offset)
+	if err != nil {
+		return agentRecord, nil, err
+	}
+	for index := range min(max(0, wireStart-offset), len(history)) {
+		history[index].Wire = ""
+	}
+
+	nativeWire, err := engine.loadNativeContext(&agentRecord, configuration)
 	if err != nil {
 		return agentRecord, nil, err
 	}

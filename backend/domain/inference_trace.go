@@ -2,6 +2,14 @@ package domain
 
 import "time"
 
+// InferenceScope records the model identity and the beginning of its native
+// message format in the stored transcript.
+type InferenceScope struct {
+	AgentID   string `json:"agentId"`
+	Owner     string `json:"owner"`
+	WireStart int    `json:"wireStart,omitempty"`
+}
+
 // InferenceTrace contains estimates and transport diagnostics, never prompts,
 // credentials, routing tokens or private provider reasoning.
 type InferenceTrace struct {
