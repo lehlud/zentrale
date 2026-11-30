@@ -33,7 +33,7 @@ export function NewConversation({
   const { data, error, loading } = useQuery<
     Pick<Config, "modelDefaults" | "projects">
   >(`{
-    projects(limit:500){id name archived readOnlyMemberIds}
+    projects(limit:500){id name archived readOnlyMemberIds operation { active }}
     modelDefaults{main{modelId} approver{modelId}}
   }`);
   const [selected, setSelected] = useState(projectId);
@@ -48,7 +48,9 @@ export function NewConversation({
   const action = useAction();
   const projects = (data?.projects ?? []).filter(
     (project) =>
-      !project.archived && !project.readOnlyMemberIds?.includes(user?.id ?? ""),
+      !project.archived &&
+      !project.operation?.active &&
+      !project.readOnlyMemberIds?.includes(user?.id ?? ""),
   );
   const selectedID = selected || (projects.length === 1 ? projects[0].id : "");
   const permittedID = projects.some((project) => project.id === selectedID)

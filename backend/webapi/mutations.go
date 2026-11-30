@@ -147,6 +147,10 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		if err := server.deleteAccess(state(params.Context).user, kind, id); err != nil {
 			return false, err
 		}
+		if kind == "project" {
+			err := server.Engine.StartProjectMaintenance(id, state(params.Context).user.ID, "delete", "", "")
+			return err == nil, err
+		}
 		if kind == "agent" && params.Args["stopRunning"] == true {
 			err := server.Engine.StopAndDeleteAgent(params.Context, id)
 			return err == nil, err
@@ -162,11 +166,11 @@ func (builder *schemaBuilder) mutations() graphql.Fields {
 		if err := server.requireProjectTargets(state(params.Context).user, []string{machineID}, []string{poolID}); err != nil {
 			return false, err
 		}
-		err := server.Engine.StartProjectMove(params.Args["projectId"].(string), machineID, poolID)
+		err := server.Engine.StartProjectMaintenance(params.Args["projectId"].(string), state(params.Context).user.ID, "move", machineID, poolID)
 		return err == nil, err
 	})
 	simple("resetProjectVM", strArg("projectId"), func(params graphql.ResolveParams) (any, error) {
-		err := server.Engine.ResetProjectVM(params.Context, params.Args["projectId"].(string))
+		err := server.Engine.StartProjectMaintenance(params.Args["projectId"].(string), state(params.Context).user.ID, "reset", "", "")
 		return err == nil, err
 	})
 

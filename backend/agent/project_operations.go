@@ -29,8 +29,15 @@ func (engine *Engine) reserveProject(project domain.Project) (func(), error) {
 }
 
 func (engine *Engine) projectAvailable(id string) error {
+	return engine.projectAvailableFor(id, "")
+}
+
+func (engine *Engine) projectAvailableFor(id, operationID string) error {
 	if _, busy := engine.projectOperations[id]; busy {
 		return errors.New("a repository operation for this project is still in progress")
 	}
-	return engine.projectEnvironmentAvailable(id)
+	if operation := engine.ProjectOperation(id); operation.Active && operation.ID != operationID {
+		return errProjectOperationActive
+	}
+	return engine.projectEnvironmentStateAvailable(id)
 }

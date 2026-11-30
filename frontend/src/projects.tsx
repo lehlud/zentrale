@@ -9,7 +9,7 @@ import {
   TextArea,
   Link,
 } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ActionsMenu } from "./actions-menu";
 import { useAPI, useQuery } from "./api";
@@ -40,6 +40,10 @@ import { RemoteEditor } from "./remote-editor";
 import { Icon } from "./icons";
 import { useSessionUser } from "./session";
 import { ProjectAccess, ProjectArchive } from "./project-sharing";
+import {
+  ProjectOperationBoundary,
+  projectOperationFields,
+} from "./project-operation";
 
 type ProjectConfig = Pick<Config, "projects" | "commitIdentity"> & {
   machines: Pick<Config["machines"][number], "id" | "name" | "jumpHostOnly">[];
@@ -48,7 +52,7 @@ type ProjectConfig = Pick<Config, "projects" | "commitIdentity"> & {
 };
 
 const PROJECT_CONFIG = `query($keys:Boolean!){
-  projects(limit:500){id name ownerId emoji archived archivePending directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths}
+  projects(limit:500){id name ownerId emoji archived archivePending directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths ${projectOperationFields}}
   projectTargets{id name kind}
   sshKeys @include(if:$keys){id name fingerprint publicKey purpose purposeId canDelete canRevoke}
   commitIdentity{name email}
@@ -108,6 +112,7 @@ function projectInput(value: Record<string, unknown>) {
     readOnlyMemberIds: _readOnly,
     archived: _archived,
     archivePending: _pending,
+    operation: _operation,
     ...input
   } = value;
   const selected = String(executionTarget ?? "");
@@ -257,7 +262,7 @@ export function Projects() {
         {(project) => (
           <section
             key={project.id}
-            className="flex min-w-0 items-center gap-1 py-1"
+            className={`flex min-w-0 items-center gap-1 py-1 ${project.operation?.active ? "opacity-60 grayscale" : ""}`}
           >
             <Link
               href={`#/projects/${encodeURIComponent(project.id)}`}
@@ -302,7 +307,8 @@ export function Projects() {
               </div>
             </Link>
             {user?.id === (project.ownerId || "initial-admin") &&
-              (!project.archived || project.archivePending) && (
+              (!project.archived || project.archivePending) &&
+              !project.operation?.active && (
                 <div className="flex shrink-0 items-center gap-1">
                   <ActionsMenu
                     label={t("Aktionen für {name}", { name: project.name })}
@@ -428,9 +434,29 @@ export function ProjectView({ projectId }: { projectId: string }) {
     conversationBootstrapQuery,
     { projectId, agentId: params.get("agent") ?? "" },
   );
-  const data = result?.conversationBootstrap;
+  const unavailable = error === "project not found or not available";
+  const data = unavailable ? undefined : result?.conversationBootstrap;
+  const lastTranscript = useRef<ConversationBootstrap | undefined>(undefined);
+  const operation = data?.project.operation;
+  const blocked = Boolean(operation?.active);
+  if (data?.agent) lastTranscript.current = data;
+  const deleting = useRef(false);
+  if (blocked && operation?.kind === "delete") deleting.current = true;
+  const workspace =
+    blocked &&
+    operation?.kind === "delete" &&
+    !data?.agent &&
+    lastTranscript.current?.project.id === projectId
+      ? lastTranscript.current
+      : data;
   const projectDialog = params.get("view") ?? "";
   const setProjectDialog = (value: string) => setRouteParameter("view", value);
+  useEffect(() => {
+    if (blocked && projectDialog) setRouteParameter("view", "");
+  }, [blocked, projectDialog]);
+  useEffect(() => {
+    if (unavailable && deleting.current) location.hash = "#/projects";
+  }, [unavailable]);
   if (loading) {
     return (
       <>
@@ -466,19 +492,24 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   if (data.project.archived) {
     return (
-      <div className="min-w-0">
+      <ProjectOperationBoundary
+        projectId={projectId}
+        operation={operation}
+        owner={owner}
+      >
         <SidebarToggle />
         <Title
           description={t("Archiviertes Projekt · Verlauf schreibgeschützt")}
         >
           {data.project.name}
         </Title>
-        {owner && data.project.archivePending && (
+        {!blocked && owner && data.project.archivePending && (
           <Button onPress={() => setProjectDialog("archive")}>
             {t("Aufräumen wiederholen")}
           </Button>
         )}
-        {owner &&
+        {!blocked &&
+          owner &&
           data.project.archivePending &&
           projectDialog === "archive" && (
             <ProjectArchive
@@ -494,35 +525,39 @@ export function ProjectView({ projectId }: { projectId: string }) {
           focusAgentId={focusAgentId}
           onFocusAgent={setFocusAgentId}
         />
-      </div>
+      </ProjectOperationBoundary>
     );
   }
 
   return (
-    <div className="min-w-0">
+    <ProjectOperationBoundary
+      projectId={projectId}
+      operation={operation}
+      owner={owner}
+    >
       <Failure message={error} onRetry={() => api.refresh()} />
       <Workspace
         project={data.project}
-        agents={data.agents}
-        bootstrap={data}
+        agents={workspace?.agents ?? data.agents}
+        bootstrap={workspace ?? data}
         onProjectDialog={setProjectDialog}
         focusAgentId={focusAgentId}
         onFocusAgent={setFocusAgentId}
-        readOnly={readOnly}
+        readOnly={readOnly || blocked}
       />
-      {projectDialog === "move" && owner && (
+      {!blocked && projectDialog === "move" && owner && (
         <MoveProject
           project={data.project}
           onClose={() => setProjectDialog("")}
         />
       )}
-      {projectDialog === "settings" && owner && (
+      {!blocked && projectDialog === "settings" && owner && (
         <ProjectSettings
           project={data.project}
           onClose={() => setProjectDialog("")}
         />
       )}
-      {projectDialog === "sources" && !readOnly && (
+      {!blocked && projectDialog === "sources" && !readOnly && (
         <Inspect
           title={t("Quellen verwalten")}
           onClose={() => setProjectDialog("")}
@@ -530,7 +565,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <Sources projectId={projectId} />
         </Inspect>
       )}
-      {projectDialog === "editor" && !readOnly && (
+      {!blocked && projectDialog === "editor" && !readOnly && (
         <Inspect
           title={t("Editorverbindung")}
           onClose={() => setProjectDialog("")}
@@ -538,7 +573,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <RemoteEditor project={data.project} agentId={editorAgentId} />
         </Inspect>
       )}
-    </div>
+    </ProjectOperationBoundary>
   );
 }
 
@@ -867,30 +902,10 @@ function MoveProject({
 }) {
   const { t } = useI18n();
   const api = useAPI();
-  const action = useAction();
   const { data: targets } = useQuery<ProjectConfigData>(PROJECT_CONFIG, {
     keys: false,
   });
   const config = projectConfig(targets);
-  const { data, error, loading } = useQuery<{
-    projectMove: {
-      id: string;
-      phase: string;
-      error: string;
-      machineId: string;
-      poolId: string;
-    } | null;
-  }>(
-    "query($projectId:String!){projectMove(projectId:$projectId){id phase error machineId poolId}}",
-    { projectId: project.id },
-  );
-  const move = data?.projectMove;
-  const [acknowledged, setAcknowledged] = useState("");
-  const finished = move?.phase === "done";
-  const showCompletion = finished && acknowledged !== move.id;
-  const preflightFailed = move?.phase === "preflight_failed";
-  const pending =
-    move && !finished && !(preflightFailed && acknowledged === move.id);
   const field = projectFields(config, t).find(
     (field) => field.key === "executionTarget",
   )!;
@@ -901,61 +916,13 @@ function MoveProject({
       { projectId: project.id, machineId, poolId },
       { announce: false },
     );
-  if (loading || error || pending || showCompletion) {
-    return (
-      <Inspect title={t("Projekt umziehen")} onClose={onClose}>
-        {loading && <Loading />}
-        <Failure message={error} onRetry={() => api.refresh()} />
-        {pending && (
-          <>
-            <p role="status" className="text-sm">
-              {t(
-                move.phase === "cleanup"
-                  ? "Altes Setup wird bereinigt …"
-                  : "Projektdaten werden übertragen …",
-              )}
-            </p>
-            <Failure message={action.error || t(move.error)} />
-            {preflightFailed && (
-              <Button
-                variant="secondary"
-                onPress={() => setAcknowledged(move.id)}
-              >
-                {t("Anderes Ziel wählen")}
-              </Button>
-            )}
-            {move.error && (
-              <Button
-                isPending={action.busy}
-                onPress={() =>
-                  action.run(() => request(move.machineId, move.poolId))
-                }
-              >
-                {t("Umzug fortsetzen")}
-              </Button>
-            )}
-          </>
-        )}
-        {showCompletion && (
-          <>
-            <p role="status" className="text-sm">
-              {t("Projekt erfolgreich umgezogen.")}
-            </p>
-            <Button onPress={() => setAcknowledged(move.id)}>
-              {t("Weiteren Umzug planen")}
-            </Button>
-          </>
-        )}
-      </Inspect>
-    );
-  }
   return (
     <Editor
       title={t("Projekt umziehen")}
       renderExtra={() => (
         <p className="text-sm text-muted">
           {t(
-            "Zentrale überträgt den Arbeitsbereich samt Git-Daten und verwaltetem Projektspeicher. Nach der Prüfung räumt Zentrale das alte Setup auf. Am Ziel startet bei Bedarf eine frische VM. Beende vorher laufende Jobs und schließe Editoren und Terminals.",
+            "Zentrale überträgt den Arbeitsbereich samt Git-Daten und verwaltetem Projektspeicher. Nach der Prüfung räumt Zentrale das alte Setup auf. Am Ziel startet bei Bedarf eine frische VM. Laufende Unterhaltungen und Jobs werden gestoppt. Schließe vorher die Editoren und Terminals des Projekts.",
           )}
         </p>
       )}
@@ -968,13 +935,18 @@ function MoveProject({
       initial={{ executionTarget: "" }}
       submitLabel={t("Umzug starten")}
       onClose={onClose}
-      closeOnSave={false}
-      onSave={(value) => {
+      onSave={async (value) => {
         const target = String(value.executionTarget);
-        return request(
+        await request(
           target.startsWith("machine:") ? target.slice(8) : "",
           target.startsWith("pool:") ? target.slice(5) : "",
         );
+        if (
+          !location.hash.startsWith(
+            `#/projects/${encodeURIComponent(project.id)}`,
+          )
+        )
+          location.hash = `#/projects/${encodeURIComponent(project.id)}`;
       }}
     />
   );

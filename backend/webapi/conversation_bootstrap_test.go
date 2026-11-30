@@ -275,6 +275,31 @@ func bootstrapFixture(t testing.TB) *apiFixture {
 	return f
 }
 
+func TestConversationBootstrapShowsDeletionProgressToProjectMembers(t *testing.T) {
+	f := bootstrapFixture(t)
+	f.engine.Close() // Keep the committed deletion in place for both reads.
+	for _, project := range []struct{ id, owner string }{
+		{"mine", "initial-admin"}, {"private", "another-owner"},
+	} {
+		saveBootstrapResource(t, f, "project", project.id, "", map[string]any{"name": project.id, "ownerId": project.owner})
+		if err := f.engine.Store.BeginProjectDeletion(project.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const query = `query($id:String!){conversationBootstrap(projectId:$id,agentId:"retired-agent"){
+		project{id operation{kind phase active}}
+		agents{id} messages{id}
+	}}`
+	data := requireData(t, f.query(t, query, map[string]any{"id": "mine"}))["conversationBootstrap"].(map[string]any)
+	project := data["project"].(map[string]any)
+	if !reflect.DeepEqual(project["operation"], map[string]any{"kind": "delete", "phase": "cleanup", "active": true}) {
+		t.Fatal("missing deletion progress", project)
+	}
+	if response := f.query(t, query, map[string]any{"id": "private"}); response["errors"] == nil {
+		t.Fatal("deletion progress leaked to a non-member", response)
+	}
+}
+
 func saveBootstrapResource(t testing.TB, f *apiFixture, kind, id, parent string, value map[string]any) {
 	t.Helper()
 	value["id"] = id

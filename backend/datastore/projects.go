@@ -20,7 +20,7 @@ func (i *Instance) UserProjects(userID string, limit, offset int, fields []strin
 
 	projection, args := resourceProjection(fields)
 	query := `SELECT ` + projection + ` FROM resources
-		WHERE kind='project' AND (
+		WHERE kind IN ('project','project_deletion') AND (
 			coalesce(nullif(json_extract(data, '$.ownerId'), ''), ?) = ?
 			OR EXISTS(SELECT 1 FROM json_each(resources.data, '$.memberIds') WHERE value=?)
 		) ORDER BY created_at,id LIMIT ? OFFSET ?`

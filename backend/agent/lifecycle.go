@@ -33,6 +33,9 @@ func (engine *Engine) CreateWithModelsFor(
 	if engine.agentRemoving(parentID) {
 		return domain.Agent{}, errAgentRemoving
 	}
+	if err := engine.projectEnvironmentAvailable(projectID); err != nil {
+		return domain.Agent{}, err
+	}
 	if strings.TrimSpace(name) == "" {
 		return domain.Agent{}, errors.New("agent name is required")
 	}
@@ -224,6 +227,10 @@ func (engine *Engine) startOrWakeAgent(agentRecord domain.Agent) error {
 		return err
 	}
 
+	if engine.projectMaintenance[agentRecord.ProjectID].Active {
+		engine.mu.Unlock()
+		return errProjectOperationActive
+	}
 	if engine.movingProjects[agentRecord.ProjectID] {
 		engine.mu.Unlock()
 		return errors.New("this project is moving; wait for the move to finish")

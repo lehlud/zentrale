@@ -7,22 +7,28 @@ import { useI18n } from "./preferences";
 import { HostKeyTrust } from "./ssh-trust";
 import { Failure, Loading } from "./ui";
 import { useRoute } from "./navigation";
+import {
+  ProjectOperationBoundary,
+  projectOperationFields,
+} from "./project-operation";
 
 export function EditorLauncher({ projectId }: { projectId: string }) {
   const api = useAPI();
   const { t, locale, theme } = useI18n();
   const agentId = useRoute().params.get("agent") ?? "";
   const { data, error } = useQuery<{ project: Project }>(
-    "query($id:String!){project(id:$id){id name directory machineIds poolIds commitName commitEmail}}",
+    `query($id:String!){project(id:$id){id name directory machineIds poolIds commitName commitEmail ${projectOperationFields}}}`,
     { id: projectId },
   );
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState("");
   const [challenge, setChallenge] = useState<SSHHostKey>();
   const [starting, setStarting] = useState(true);
+  const unavailable = error === "project not found or not available";
+  const operation = unavailable ? undefined : data?.project?.operation;
 
   useEffect(() => {
-    if (!data?.project) {
+    if (!data?.project || unavailable || operation?.active) {
       return;
     }
 
@@ -58,49 +64,61 @@ export function EditorLauncher({ projectId }: { projectId: string }) {
       });
 
     return () => controller.abort();
-  }, [api, projectId, agentId, data?.project?.id, attempt, locale, theme]);
+  }, [
+    api,
+    projectId,
+    agentId,
+    data?.project?.id,
+    unavailable,
+    operation?.active,
+    attempt,
+    locale,
+    theme,
+  ]);
 
   return (
-    <main className="mx-auto max-w-xl space-y-6 px-6 py-12">
-      <h1 className="text-2xl font-medium">{t("VS Code öffnen")}</h1>
-      {data?.project && (
-        <p className="break-words text-muted">{data.project.name}</p>
-      )}
-      {!data && !error && <Loading />}
-      {data && starting && (
-        <div role="status" className="flex items-center gap-3">
-          <Spinner size="sm" />
-          <span>
-            {t(
-              "Die Weboberfläche wird in Zentrale vorbereitet und der Remote-Agent über SSH verbunden. Der erste Start kann einige Minuten dauern.",
-            )}
-          </span>
-        </div>
-      )}
-      <Failure
-        message={error || failure}
-        onRetry={error ? () => api.refresh() : undefined}
-      />
-      {challenge && (
-        <HostKeyTrust
-          challenge={challenge}
-          onTrusted={async () => setAttempt((value) => value + 1)}
+    <ProjectOperationBoundary projectId={projectId} operation={operation}>
+      <main className="mx-auto max-w-xl space-y-6 px-6 py-12">
+        <h1 className="text-2xl font-medium">{t("VS Code öffnen")}</h1>
+        {data?.project && (
+          <p className="break-words text-muted">{data.project.name}</p>
+        )}
+        {!data && !error && <Loading />}
+        {data && starting && (
+          <div role="status" className="flex items-center gap-3">
+            <Spinner size="sm" />
+            <span>
+              {t(
+                "Die Weboberfläche wird in Zentrale vorbereitet und der Remote-Agent über SSH verbunden. Der erste Start kann einige Minuten dauern.",
+              )}
+            </span>
+          </div>
+        )}
+        <Failure
+          message={error || failure}
+          onRetry={error ? () => api.refresh() : undefined}
         />
-      )}
-      {!starting && !challenge && failure && (
-        <Button
+        {challenge && (
+          <HostKeyTrust
+            challenge={challenge}
+            onTrusted={async () => setAttempt((value) => value + 1)}
+          />
+        )}
+        {!starting && !challenge && failure && (
+          <Button
+            className="min-h-11"
+            onPress={() => setAttempt((value) => value + 1)}
+          >
+            {t("Erneut versuchen")}
+          </Button>
+        )}
+        <Link
           className="min-h-11"
-          onPress={() => setAttempt((value) => value + 1)}
+          href={`#/projects/${encodeURIComponent(projectId)}?view=editor${agentId ? `&agent=${encodeURIComponent(agentId)}` : ""}`}
         >
-          {t("Erneut versuchen")}
-        </Button>
-      )}
-      <Link
-        className="min-h-11"
-        href={`#/projects/${encodeURIComponent(projectId)}?view=editor${agentId ? `&agent=${encodeURIComponent(agentId)}` : ""}`}
-      >
-        {t("Zurück zum Projekt")}
-      </Link>
-    </main>
+          {t("Zurück zum Projekt")}
+        </Link>
+      </main>
+    </ProjectOperationBoundary>
   );
 }

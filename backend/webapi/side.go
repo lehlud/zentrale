@@ -65,6 +65,8 @@ func (server *Server) side(request echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer session.Close()
+	changes, unsubscribe := server.Engine.Subscribe()
+	defer unsubscribe()
 
 	upgrader := websocket.Upgrader{CheckOrigin: server.sameOrigin, ReadBufferSize: 1024, WriteBufferSize: 4096}
 	connection, err := upgrader.Upgrade(request.Response(), request.Request(), nil)
@@ -140,6 +142,16 @@ func (server *Server) side(request echo.Context) error {
 			return nil
 		case <-session.Done():
 			return nil
+		case event, open := <-changes:
+			if !open {
+				return nil
+			}
+			if event.Type == "resources" {
+				current, ok := server.Auth.User(token)
+				if !ok || server.projectAgentAccess(current, request.Param("agent"), true) != nil {
+					return nil
+				}
+			}
 		case <-heartbeat.C:
 			if !server.Auth.Valid(token) {
 				_ = connection.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(sessionExpired, "authentication required"), time.Now().Add(time.Second))

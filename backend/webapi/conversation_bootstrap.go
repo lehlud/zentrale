@@ -81,9 +81,12 @@ func (builder *schemaBuilder) conversationBootstrapField(queries graphql.Fields)
 		},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
 			projectID := params.Args["projectId"].(string)
-			var project domain.Project
-			if err := server.Store.Load("project", projectID, &project); err != nil {
+			projectRow, deleting, err := server.visibleProject(state(params.Context).user, projectID)
+			if err != nil {
 				return nil, err
+			}
+			if deleting {
+				return map[string]any{"project": projectRow, "agents": []any{}, "agentId": "", "machineName": "", "sandboxMode": ""}, nil
 			}
 			agentFields := []string{
 				"id", "name", "role", "status", "parentId", "approverId", "projectId",
@@ -127,7 +130,7 @@ func (builder *schemaBuilder) conversationBootstrapField(queries graphql.Fields)
 			}
 			name, _ := machine["name"].(string)
 			mode, _ := machine["sandbox"].(string)
-			return map[string]any{"project": mapOf(project), "agents": rows, "agent": selected,
+			return map[string]any{"project": projectRow, "agents": rows, "agent": selected,
 				"agentId": id, "machineName": name, "sandboxMode": mode, "sandboxStatus": sandboxStatus}, nil
 		}),
 	}

@@ -73,24 +73,25 @@ type runningJob struct {
 // lifecycle transitions; mu protects only the short-lived in-memory registries.
 // mu is never held while a provider request or remote command is running.
 type Engine struct {
-	installationID    string
-	projectReadiness  sync.Map
-	terminalGates     keylock.Group
-	resettingProjects map[string]bool
-	movingProjects    map[string]bool
-	Store             *datastore.Instance
-	Remote            *remote.Manager
-	Editors           *remote.Editors
-	Provider          providers.Client
-	Catalog           *modelcatalog.Client
-	AccountLogin      *providerlogin.Client
-	GitForge          *gitforge.Service
-	HuggingFace       *huggingface.Service
-	personalGit       sync.Map // user ID → *gitforge.Service
-	personalHub       sync.Map // user ID → *huggingface.Service
-	hosted            hostedInference
-	deployModal       func(context.Context, string, string, string) (string, error)
-	modalDeployments  map[string]*modalDeployment
+	installationID     string
+	projectReadiness   sync.Map
+	terminalGates      keylock.Group
+	resettingProjects  map[string]bool
+	movingProjects     map[string]bool
+	projectMaintenance map[string]domain.ProjectOperation
+	Store              *datastore.Instance
+	Remote             *remote.Manager
+	Editors            *remote.Editors
+	Provider           providers.Client
+	Catalog            *modelcatalog.Client
+	AccountLogin       *providerlogin.Client
+	GitForge           *gitforge.Service
+	HuggingFace        *huggingface.Service
+	personalGit        sync.Map // user ID → *gitforge.Service
+	personalHub        sync.Map // user ID → *huggingface.Service
+	hosted             hostedInference
+	deployModal        func(context.Context, string, string, string) (string, error)
+	modalDeployments   map[string]*modalDeployment
 
 	accountGates     keylock.Group
 	loginPollMu      sync.Mutex
@@ -197,6 +198,7 @@ func New(store *datastore.Instance, providerClient providers.Client) (*Engine, e
 		{"daemon_jobs", engine.recoverDaemonJobs},
 		{"logins", engine.recoverLoginProtocols},
 		{"project_moves", engine.recoverProjectMoves},
+		{"project_maintenance", engine.recoverProjectMaintenance},
 		{"agent_inputs", engine.recoverInputs},
 		{"modal_deployments", engine.recoverModalDeployments},
 	}

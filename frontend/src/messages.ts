@@ -20,6 +20,21 @@ export const english: Record<string, string> = {
   "Der Eigentümer der Fernmaschine muss den Host-Schlüssel bestätigen.":
     "The remote machine owner must confirm the host key.",
   "Projekt umziehen": "Move project",
+  "Projektvorgang läuft": "Project operation in progress",
+  "Projekt wird archiviert": "Archiving project",
+  "Projekt wird umgezogen": "Moving project",
+  "Projekt wird gelöscht": "Deleting project",
+  "Projekt-VMs werden zurückgesetzt": "Resetting project VMs",
+  "Laufende Unterhaltungen und Jobs werden gestoppt.":
+    "Stopping active conversations and jobs.",
+  "Git-Arbeitskopien und Projektspeicher werden geprüft.":
+    "Checking Git worktrees and project storage.",
+  "Fernmaschinen werden bereinigt.": "Cleaning up remote machines.",
+  "Unterhaltungen und Projektdaten werden entfernt.":
+    "Removing conversations and project data.",
+  "Zentrale setzt die VMs des Projekts zurück.":
+    "Zentrale is resetting the project VMs.",
+  "Zur Projektübersicht": "Back to projects",
   "Umzug starten": "Start move",
   "Umzug fortsetzen": "Resume move",
   "Anderes Ziel wählen": "Choose another destination",
@@ -27,8 +42,8 @@ export const english: Record<string, string> = {
   "Altes Setup wird bereinigt …": "Cleaning up the old setup …",
   "Projekt erfolgreich umgezogen.": "Project moved successfully.",
   "Weiteren Umzug planen": "Plan another move",
-  "Zentrale überträgt den Arbeitsbereich samt Git-Daten und verwaltetem Projektspeicher. Nach der Prüfung räumt Zentrale das alte Setup auf. Am Ziel startet bei Bedarf eine frische VM. Beende vorher laufende Jobs und schließe Editoren und Terminals.":
-    "Zentrale transfers the workspace, Git data, and managed project storage. After verifying the transfer, Zentrale cleans up the old setup. A fresh VM starts on demand at the destination. Finish running jobs and close editors and terminals before starting.",
+  "Zentrale überträgt den Arbeitsbereich samt Git-Daten und verwaltetem Projektspeicher. Nach der Prüfung räumt Zentrale das alte Setup auf. Am Ziel startet bei Bedarf eine frische VM. Laufende Unterhaltungen und Jobs werden gestoppt. Schließe vorher die Editoren und Terminals des Projekts.":
+    "Zentrale transfers the workspace, Git data, and managed project storage. After verifying the transfer, Zentrale cleans up the old setup. A fresh VM starts on demand at the destination. Zentrale stops active conversations and jobs. Close the project's editors and terminals before starting.",
   "Der Auto-Approver prüft jede angeforderte Textumformulierung, bevor der Text gesendet wird. Aufrufe können Kosten verursachen.":
     "The Auto-Approver reviews each requested rewrite before the text is sent. Calls can incur charges.",
   Ausgeschaltet: "Off",
@@ -875,6 +890,14 @@ Object.assign(english, {
 });
 
 export const germanErrors: Record<string, string> = {
+  "close project editors and terminals before starting this operation":
+    "Schließe die Editoren und Terminals des Projekts, bevor du den Vorgang startest.",
+  "a project operation is in progress":
+    "In diesem Projekt läuft bereits ein Vorgang.",
+  "project work is still stopping; retry the operation":
+    "Die Projektarbeit wird noch gestoppt. Wiederhole den Vorgang danach.",
+  "the project operation was interrupted by a service restart; retry the operation":
+    "Ein Serverneustart hat den Projektvorgang unterbrochen. Der Vorgang kann erneut gestartet werden.",
   "project is shared read-only":
     "Dieses Projekt ist schreibgeschützt freigegeben.",
   "Modal deployment runtime is missing from this Zentrale installation":
@@ -1040,8 +1063,8 @@ Object.assign(english, {
   "Stop angefordert": "Stop requested",
   "Wähle genau eine Fernmaschine oder genau einen Pool.":
     "Choose exactly one remote machine or exactly one pool.",
-  "Alle Projekt-VMs auf den verwendeten Fernmaschinen zurücksetzen? Installierte Pakete und Dateien innerhalb der VMs werden gelöscht. Projektdateien bleiben erhalten. Stoppe zuerst alle Agenten und Jobs und schließe die VM-Terminals.":
-    "Reset all project VMs on the previously used remote machines? Installed packages and files inside those VMs will be deleted. Project files will be preserved. First stop all agents and jobs and close the VM terminals.",
+  "Alle Projekt-VMs auf den verwendeten Fernmaschinen zurücksetzen? Installierte Pakete und Dateien innerhalb der VMs werden gelöscht. Projektdateien bleiben erhalten. Laufende Unterhaltungen und Jobs werden gestoppt. Schließe zuerst die Editoren und VM-Terminals.":
+    "Reset all project VMs on the previously used remote machines? Installed packages and files inside those VMs will be deleted. Project files will be preserved. Zentrale stops active conversations and jobs. Close the editors and VM terminals first.",
   "Agent entfernen": "Remove agent",
   "Agentenbaum und zugehörigen Verlauf dauerhaft entfernen?":
     "Permanently remove this agent, its descendants and their histories?",

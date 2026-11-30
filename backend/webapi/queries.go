@@ -257,6 +257,9 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 				}
 				fields := requestedResourceFields(params.Info, kind == "provider")
 				if kind == "project" {
+					if slices.Contains(fields, "operation") && !slices.Contains(fields, "id") {
+						fields = append(fields, "id")
+					}
 					return server.Store.UserProjects(state(params.Context).user.ID, params.Args["limit"].(int), params.Args["offset"].(int), fields)
 				}
 				if kind == "agent" && slices.Contains(fields, "status") && !slices.Contains(fields, "id") {
@@ -320,8 +323,13 @@ func (builder *schemaBuilder) queries() graphql.Fields {
 				},
 			},
 			Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
+				id := params.Args["id"].(string)
+				if kind == "project" {
+					project, _, err := server.visibleProject(state(params.Context).user, id)
+					return project, err
+				}
 				var row map[string]any
-				err := server.Store.Load(kind, params.Args["id"].(string), &row)
+				err := server.Store.Load(kind, id, &row)
 				if kind == "agent" {
 					server.applyLiveAgentStatus(row)
 				}

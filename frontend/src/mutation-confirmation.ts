@@ -9,7 +9,7 @@ export function mutationConfirmation(
   if (/\bresetProjectVM\b/.test(query)) {
     return {
       message:
-        "Alle Projekt-VMs auf den verwendeten Fernmaschinen zurücksetzen? Installierte Pakete und Dateien innerhalb der VMs werden gelöscht. Projektdateien bleiben erhalten. Stoppe zuerst alle Agenten und Jobs und schließe die VM-Terminals.",
+        "Alle Projekt-VMs auf den verwendeten Fernmaschinen zurücksetzen? Installierte Pakete und Dateien innerhalb der VMs werden gelöscht. Projektdateien bleiben erhalten. Laufende Unterhaltungen und Jobs werden gestoppt. Schließe zuerst die Editoren und VM-Terminals.",
       actionLabel: "Projekt-VM zurücksetzen",
     };
   }

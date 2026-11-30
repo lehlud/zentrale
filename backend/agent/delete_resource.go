@@ -23,7 +23,7 @@ func (engine *Engine) Delete(kind, id string) error {
 		return engine.deleteAgent(id)
 	}
 	if kind == "project" {
-		return engine.deleteProject(id)
+		return engine.deleteProject(id, "")
 	}
 	if kind == "machine" || kind == "pool" {
 		return engine.deleteMachineCascade(kind, id)

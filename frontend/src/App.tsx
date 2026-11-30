@@ -78,7 +78,11 @@ export default function App() {
         <OfficePreviews scope={`${page}/${projectId}`}>
           <Failure message={error} onRetry={() => api.refresh()} />
           {page === "projects" &&
-            (projectId ? <ProjectView projectId={projectId} /> : <Projects />)}
+            (projectId ? (
+              <ProjectView key={projectId} projectId={projectId} />
+            ) : (
+              <Projects />
+            ))}
           {page === "chats" && <ShortChats chatId={projectId} />}
           {page === "usage" &&
             (admin ? (

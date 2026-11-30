@@ -4,6 +4,7 @@ import {
   type Transcript,
 } from "./agent-transcript";
 import type { Agent, ModelDefaults, Project } from "./generated";
+import { projectOperationFields } from "./project-operation";
 
 const compactAgentFields = agentFields.replace(/\s+summary\b/, "");
 
@@ -12,7 +13,7 @@ const compactAgentFields = agentFields.replace(/\s+summary\b/, "");
 // on the first-paint critical path. Pagination continues using recentMessages.
 export const conversationBootstrapQuery = `query($projectId:String!, $agentId:String) {
   conversationBootstrap(projectId:$projectId, agentId:$agentId) {
-    project { id name emoji archived archivePending ownerId readOnlyMemberIds directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths }
+    project { id name emoji archived archivePending ownerId readOnlyMemberIds directory managedWorkspace machineIds poolIds commitName commitEmail gitConnectionId repositoryId repositoryName repositorySshUrl repositorySshKeyId repositoryCheckoutPaths ${projectOperationFields} }
     agents { ${compactAgentFields} }
     agent { ${compactAgentFields} reasoningLevel contextWindow contextTokens }
     messages { ${messageFields} }

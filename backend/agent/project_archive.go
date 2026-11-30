@@ -16,18 +16,23 @@ import (
 // deletion, then commits a read-only archive. Receipts survive interrupted
 // cleanup so the owner can retry without recreating environments.
 func (engine *Engine) ArchiveProject(ctx context.Context, id, ownerID string) error {
+	return engine.archiveProject(ctx, id, ownerID, "")
+}
+
+func (engine *Engine) archiveProject(ctx context.Context, id, ownerID, operationID string) error {
 	unlock, err := engine.projectGates.LockContext(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
-	project, family, release, err := engine.reserveArchive(id, ownerID)
+	project, family, release, err := engine.reserveArchive(id, ownerID, operationID)
 	if err != nil || release == nil {
 		return err
 	}
 	defer release()
 	defer engine.Emit("resources", "", nil)
+	engine.projectOperationPhase(id, operationID, "verifying")
 
 	directories, err := engine.Remote.ArchiveDirectories(id)
 	if err != nil {
@@ -63,6 +68,7 @@ func (engine *Engine) ArchiveProject(ctx context.Context, id, ownerID string) er
 		}
 	}
 
+	engine.projectOperationPhase(id, operationID, "cleanup")
 	for agentID := range family {
 		engine.invalidate(agentID)
 		engine.closeMCPServers(agentID)
@@ -76,7 +82,7 @@ func (engine *Engine) ArchiveProject(ctx context.Context, id, ownerID string) er
 	return engine.Store.Save("project", id, "", project)
 }
 
-func (engine *Engine) reserveArchive(id, ownerID string) (domain.Project, map[string]bool, func(), error) {
+func (engine *Engine) reserveArchive(id, ownerID, operationID string) (domain.Project, map[string]bool, func(), error) {
 	engine.configMu.Lock()
 	defer engine.configMu.Unlock()
 
@@ -91,7 +97,7 @@ func (engine *Engine) reserveArchive(id, ownerID string) (domain.Project, map[st
 		return project, nil, nil, errors.New("only managed workspaces can be archived safely")
 	}
 	if !project.Archived {
-		if err := engine.projectAvailable(id); err != nil {
+		if err := engine.projectAvailableFor(id, operationID); err != nil {
 			return project, nil, nil, err
 		}
 	}

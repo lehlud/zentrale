@@ -22,6 +22,9 @@ func (engine *Engine) agentRemovalTargets(agentID string) (map[string]bool, erro
 	if err := engine.Store.Load("agent", agentID, &target); err != nil {
 		return nil, err
 	}
+	if engine.ProjectOperation(target.ProjectID).Active {
+		return nil, errProjectOperationActive
+	}
 
 	if target.Role == "approver" {
 		return nil, errors.New("remove the main agent to remove its approver")

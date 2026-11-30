@@ -584,6 +584,7 @@ export type Project = {
   managedWorkspace: boolean;
   memberIds: Array<string>;
   name: string;
+  operation: ProjectOperation | null;
   ownerId: string;
   poolIds: Array<string>;
   readOnlyMemberIds: Array<string>;
@@ -623,6 +624,15 @@ export type ProjectMove = {
   phase: string;
   poolId: string;
   projectId: string;
+};
+export type ProjectOperation = {
+  active: boolean;
+  error: string;
+  id: string;
+  kind: string;
+  machineId: string;
+  phase: string;
+  poolId: string;
 };
 export type ProjectTarget = {
   id: string;

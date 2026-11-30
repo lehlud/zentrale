@@ -10,6 +10,13 @@ import (
 )
 
 func (engine *Engine) projectEnvironmentAvailable(projectID string) error {
+	if engine.ProjectOperation(projectID).Active {
+		return errProjectOperationActive
+	}
+	return engine.projectEnvironmentStateAvailable(projectID)
+}
+
+func (engine *Engine) projectEnvironmentStateAvailable(projectID string) error {
 	engine.mu.Lock()
 	resetting := engine.resettingProjects[projectID]
 	moving := engine.movingProjects[projectID]
@@ -36,12 +43,16 @@ func (engine *Engine) projectEnvironmentAvailable(projectID string) error {
 // project VM on several machines; reset the recorded VMs on their actual hosts.
 // Never choose a new pool member just to perform a destructive operation.
 func (engine *Engine) ResetProjectVM(ctx context.Context, projectID string) error {
+	return engine.resetProjectVM(ctx, projectID, "")
+}
+
+func (engine *Engine) resetProjectVM(ctx context.Context, projectID, operationID string) error {
 	var project domain.Project
 	if err := engine.Store.Load("project", projectID, &project); err != nil {
 		return err
 	}
 	engine.configMu.Lock()
-	if err := engine.projectAvailable(projectID); err != nil {
+	if err := engine.projectAvailableFor(projectID, operationID); err != nil {
 		engine.configMu.Unlock()
 		return err
 	}

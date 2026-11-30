@@ -1329,16 +1329,16 @@ test("project move selects a different target and displays a recoverable failure
   await page.goto("/#/projects");
   await page.getByRole("button", { name: "Aktionen für Umzugstest" }).click();
   await page.getByRole("menuitem", { name: "Projekt umziehen" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Projekt umziehen" });
   await dialog.getByRole("button", { name: /Fernmaschine oder Pool/ }).click();
   await expect(page.getByRole("option", { name: /Umzugsquelle/ })).toHaveCount(
     0,
   );
   await page.getByRole("option", { name: /Umzugsziel/ }).click();
   await dialog.getByRole("button", { name: "Umzug starten" }).click();
-  await expect(
-    dialog.getByRole("button", { name: "Umzug fortsetzen" }),
-  ).toBeVisible();
+  await expect(dialog).not.toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/projects/${saveProject.id}$`));
+  await expect(page.getByText(/connect to move destination/)).toBeVisible();
   expect(
     await query(
       "query($id:String!){project(id:$id){machineIds} projectMove(projectId:$id){machineId phase}}",

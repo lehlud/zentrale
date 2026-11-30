@@ -421,3 +421,13 @@ type ProjectMove struct {
 	Phase     string `json:"phase"`
 	Error     string `json:"error"`
 }
+
+type ProjectOperation struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Phase     string `json:"phase"`
+	Active    bool   `json:"active"`
+	Error     string `json:"error"`
+	MachineID string `json:"machineId"`
+	PoolID    string `json:"poolId"`
+}

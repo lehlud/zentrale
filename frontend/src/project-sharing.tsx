@@ -136,6 +136,9 @@ export function ProjectArchive({ project, onClose }: ProjectDialog) {
             "Unterhaltungen bleiben lesbar. Wenn alle Git-Arbeitskopien sauber sind, werden VMs und Projektdaten auf den Fernmaschinen entfernt.",
           )}
         </p>
+        <p className="text-sm text-muted">
+          {t("Laufende Unterhaltungen und Jobs werden gestoppt.")}
+        </p>
         <Failure message={action.error} />
         <Button
           variant="danger"

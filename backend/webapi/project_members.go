@@ -56,7 +56,7 @@ func (builder *schemaBuilder) projectMemberFields(queries, mutations graphql.Fie
 		Type: graphql.Boolean,
 		Args: gitStringArgs("projectId"),
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			err := server.Engine.ArchiveProject(params.Context, params.Args["projectId"].(string), state(params.Context).user.ID)
+			err := server.Engine.StartProjectMaintenance(params.Args["projectId"].(string), state(params.Context).user.ID, "archive", "", "")
 			return err == nil, err
 		}),
 	}

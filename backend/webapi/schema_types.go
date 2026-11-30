@@ -107,6 +107,24 @@ func (builder *schemaBuilder) output(goType reflect.Type) graphql.Output {
 		fields["contextWindow"] = &graphql.Field{Type: graphql.Int, Resolve: builder.selectedModelContextWindow}
 	}
 
+	if goType == reflect.TypeFor[domain.Project]() {
+		fields["operation"] = &graphql.Field{
+			Type: builder.output(reflect.TypeFor[domain.ProjectOperation]()),
+			Resolve: func(params graphql.ResolveParams) (any, error) {
+				source, _ := params.Source.(map[string]any)
+				id, _ := source["id"].(string)
+				operation := builder.server.Engine.ProjectOperation(id)
+				if source["_deleting"] == true && operation.Kind != "delete" {
+					operation = domain.ProjectOperation{Kind: "delete", Phase: "cleanup", Active: true}
+				}
+				if operation.Kind == "" {
+					return nil, nil
+				}
+				return mapOf(operation), nil
+			},
+		}
+	}
+
 	if goType == reflect.TypeFor[domain.Message]() {
 		fields["lineageId"].Resolve = func(params graphql.ResolveParams) (any, error) {
 			if message, ok := params.Source.(map[string]any); ok {

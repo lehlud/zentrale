@@ -4,12 +4,14 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/lehlud/zentrale/domain"
 )
 
 // Called with configMu held to check workloads and commit removal of the
 // project and agent entries. The background worker drains their history.
-func (engine *Engine) deleteProject(id string) error {
-	if err := engine.projectAvailable(id); err != nil {
+func (engine *Engine) deleteProject(id, operationID string) error {
+	if err := engine.projectAvailableFor(id, operationID); err != nil {
 		return err
 	}
 	agents, err := engine.Store.ProjectAgentIDs(id)
@@ -37,6 +39,7 @@ func (engine *Engine) deleteProject(id string) error {
 	if err := engine.Store.BeginProjectDeletion(id); err != nil {
 		return err
 	}
+	engine.publishProjectOperation(id, domain.ProjectOperation{ID: NewID(), Kind: "delete", Phase: "cleanup", Active: true})
 	engine.mu.Lock()
 	for agentID := range selected {
 		delete(engine.stopRequested, agentID)
@@ -60,7 +63,14 @@ func (engine *Engine) purgeDeletedProjects() {
 			slog.Warn("list pending project deletions", "error", err)
 		}
 		for _, id := range ids {
-			if err := engine.Store.PurgeDeletedProject(engine.ctx, id); err != nil && engine.ctx.Err() == nil {
+			operation := engine.ProjectOperation(id)
+			if operation.Kind != "delete" || !operation.Active {
+				operation = domain.ProjectOperation{ID: NewID(), Kind: "delete", Phase: "cleanup", Active: true}
+				engine.publishProjectOperation(id, operation)
+			}
+			if err := engine.Store.PurgeDeletedProject(engine.ctx, id); err == nil {
+				engine.publishProjectOperation(id, domain.ProjectOperation{})
+			} else if engine.ctx.Err() == nil {
 				slog.Warn("project deletion cleanup will retry", "project", id, "error", err)
 			}
 		}

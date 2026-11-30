@@ -14,13 +14,13 @@ import { Failure, useAction } from "./ui";
 
 type SidebarProject = Pick<
   Project,
-  "id" | "name" | "archived" | "emoji" | "readOnlyMemberIds"
+  "id" | "name" | "archived" | "emoji" | "readOnlyMemberIds" | "operation"
 >;
 
 export function useSidebarProjects() {
   // Keep the sidebar independent of the conversation and machine configuration.
   return useQuery<{ projects: SidebarProject[] }>(
-    `query { projects(limit:500) { id name emoji archived readOnlyMemberIds } }`,
+    `query { projects(limit:500) { id name emoji archived readOnlyMemberIds operation { active } } }`,
   );
 }
 
@@ -28,7 +28,11 @@ export function canWriteSidebarProject(
   project: SidebarProject,
   userId: string,
 ) {
-  return !project.archived && !project.readOnlyMemberIds?.includes(userId);
+  return (
+    !project.archived &&
+    !project.operation?.active &&
+    !project.readOnlyMemberIds?.includes(userId)
+  );
 }
 
 function ProjectIcon({ emoji }: { emoji?: string | null }) {
@@ -204,13 +208,14 @@ export function SidebarProjects({
         {projects.items.map((project, index) => {
           const active = page === "projects" && projectId === project.id;
           const open = expanded[project.id] ?? active;
-          const working = activeProjects.has(project.id);
+          const working =
+            !project.operation?.active && activeProjects.has(project.id);
           const dropTarget = draggedIndex >= 0 && drag?.target === project.id;
 
           return (
             <li key={project.id}>
               <div
-                className="relative flex min-w-0 items-center"
+                className={`relative flex min-w-0 items-center ${project.operation?.active ? "opacity-60 grayscale" : ""}`}
                 onDragOver={(event) => {
                   if (!drag || draggedIndex < 0 || drag.id === project.id)
                     return;
@@ -318,12 +323,19 @@ export function SidebarProjects({
                   />
                 )}
               </div>
-              <div id={`project-conversations-${project.id}`} hidden={!open}>
+              <div
+                id={`project-conversations-${project.id}`}
+                hidden={!open}
+                className={
+                  project.operation?.active ? "opacity-50 grayscale" : undefined
+                }
+              >
                 {open && (
                   <SidebarConversations
                     projectId={project.id}
                     canWrite={canWriteSidebarProject(project, userId)}
                     onNavigate={onNavigate}
+                    blocked={project.operation?.active}
                   />
                 )}
               </div>
@@ -367,10 +379,12 @@ export function SidebarProjects({
 function SidebarConversations({
   projectId,
   canWrite,
+  blocked,
   onNavigate,
 }: {
   projectId: string;
   canWrite: boolean;
+  blocked?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -406,15 +420,17 @@ function SidebarConversations({
             <span
               aria-hidden="true"
               className={
-                agent.status === "running" ? "text-accent" : "text-muted"
+                !blocked && agent.status === "running"
+                  ? "text-accent"
+                  : "text-muted"
               }
             >
-              {agent.status === "running" ? "◉" : "·"}
+              {!blocked && agent.status === "running" ? "◉" : "·"}
             </span>
             <span className="min-w-0 truncate" title={agent.name}>
               {agent.name}
             </span>
-            {agent.status === "running" && (
+            {!blocked && agent.status === "running" && (
               <span className="sr-only">{t("Arbeitet")}</span>
             )}
           </Link>

@@ -54,6 +54,10 @@ func (engine *Engine) ProjectMove(id string) (*domain.ProjectMove, error) {
 }
 
 func (engine *Engine) StartProjectMove(id, machineID, poolID string) error {
+	return engine.startProjectMove(id, machineID, poolID, "")
+}
+
+func (engine *Engine) startProjectMove(id, machineID, poolID, operationID string) error {
 	engine.configMu.Lock()
 	defer engine.configMu.Unlock()
 	if err := engine.ctx.Err(); err != nil {
@@ -79,7 +83,7 @@ func (engine *Engine) StartProjectMove(id, machineID, poolID string) error {
 		return nil
 	}
 
-	if err := engine.projectAvailable(id); err != nil {
+	if err := engine.projectAvailableFor(id, operationID); err != nil {
 		return err
 	}
 	var from domain.Project
@@ -145,9 +149,21 @@ func (engine *Engine) StartProjectMove(id, machineID, poolID string) error {
 func (engine *Engine) saveProjectMove(move projectMoveRecord) error {
 	err := engine.Store.Save(projectMoveKind, move.ProjectID, move.ProjectID, move)
 	if err == nil {
+		engine.publishProjectMoveOperation(move)
 		engine.Emit("resources", "", nil)
 	}
 	return err
+}
+
+func (engine *Engine) publishProjectMoveOperation(move projectMoveRecord) {
+	if pendingProjectMove(move) || move.Error != "" {
+		engine.publishProjectOperation(move.ProjectID, domain.ProjectOperation{
+			ID: move.ID, Kind: "move", Phase: move.Phase, Active: pendingProjectMove(move),
+			Error: move.Error, MachineID: move.MachineID, PoolID: move.PoolID,
+		})
+	} else {
+		engine.publishProjectOperation(move.ProjectID, domain.ProjectOperation{})
+	}
 }
 
 func (engine *Engine) setProjectMoving(projectID string, moving bool) {
@@ -166,6 +182,7 @@ func (engine *Engine) recoverProjectMoves() error {
 		return err
 	}
 	for _, move := range moves {
+		engine.publishProjectMoveOperation(move)
 		if pendingProjectMove(move) {
 			engine.setProjectMoving(move.ProjectID, true)
 			if move.Error == "" {
@@ -457,6 +474,7 @@ func (engine *Engine) cutOverProjectMove(move *projectMoveRecord) error {
 		return err
 	}
 	*move = updated
+	engine.publishProjectMoveOperation(updated)
 	for _, row := range agents {
 		id := stringArg(row, "id")
 		engine.invalidate(id)

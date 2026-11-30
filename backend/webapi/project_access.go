@@ -12,6 +12,24 @@ import (
 	"github.com/lehlud/zentrale/domain"
 )
 
+func (server *Server) visibleProject(user domain.User, id string) (map[string]any, bool, error) {
+	var project domain.Project
+	err := server.Store.Load("project", id, &project)
+	deleting := errors.Is(err, sql.ErrNoRows)
+	if deleting {
+		err = server.Store.Load("project_deletion", id, &project)
+	}
+	if err != nil || !canSeeProject(user, project) {
+		return nil, false, errProjectUnavailable
+	}
+	row := mapOf(project)
+	row["id"] = id
+	if deleting {
+		row["_deleting"] = true
+	}
+	return row, deleting, nil
+}
+
 func (server *Server) saveOwnedProject(ctx context.Context, value domain.Project) (domain.Project, error) {
 	user := state(ctx).user
 	var previous domain.Project
@@ -64,11 +82,10 @@ func (server *Server) projectAgentAccess(user domain.User, id string, write bool
 }
 
 func (server *Server) protectProjectFields(queries, mutations graphql.Fields) {
-	for _, name := range []string{"conversationBootstrap", "sources", "agents", "projectMove"} {
+	for _, name := range []string{"sources", "agents", "projectMove"} {
 		server.projectField(queries[name], "projectId", false, false, false)
 	}
 	server.projectField(queries["editorSession"], "projectId", false, true, false)
-	server.projectField(queries["project"], "id", false, false, false)
 	server.projectField(queries["agent"], "id", true, false, false)
 	server.agentResourceField(queries["job"], "job", false)
 	server.agentResourceField(mutations["stopJob"], "job", true)
@@ -92,7 +109,7 @@ func (server *Server) protectProjectFields(queries, mutations graphql.Fields) {
 	for _, name := range []string{"createAgent", "startEditor", "stopEditor"} {
 		server.projectField(mutations[name], "projectId", false, true, false)
 	}
-	for _, name := range []string{"moveProject", "resetProjectVM", "connectRepository"} {
+	for _, name := range []string{"resetProjectVM", "connectRepository"} {
 		server.projectField(mutations[name], "projectId", false, true, true)
 	}
 	for _, name := range []string{
@@ -146,6 +163,9 @@ func (server *Server) projectAccess(user domain.User, id string, write, ownerOnl
 	}
 	if write && !project.CanWrite(user.ID) {
 		return errProjectReadOnly
+	}
+	if write && server.Engine.ProjectOperation(id).Active {
+		return errors.New("a project operation is in progress")
 	}
 	return nil
 }
