@@ -144,16 +144,8 @@ func TestConversationModelsChangeBetweenReviewRounds(t *testing.T) {
 				t.Fatal(err)
 			}
 			var choices []domain.ModelChoice
-			var compactionInputs []domain.ModelChoice
 			engine.Provider = providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
 				choice := domain.ModelChoice{ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: request.ReasoningLevel}
-				if strings.HasPrefix(request.System, compactionInstructions) {
-					if !strings.Contains(JSON(request.Messages), evidence) {
-						t.Fatal("review inspection result was missing from the transferred context")
-					}
-					compactionInputs = append(compactionInputs, choice)
-					return providers.Result{Text: evidence, UsageKnown: true}, nil
-				}
 				if request.System != review.system {
 					t.Fatal("unexpected inference", request.System)
 				}
@@ -166,12 +158,13 @@ func TestConversationModelsChangeBetweenReviewRounds(t *testing.T) {
 						Calls: []providers.Call{{ID: "inspect-notes", Name: "inspect", Arguments: map[string]any{
 							"action": "note_list", "arguments": "{}",
 						}}},
-						Wire:       `[{"type":"function_call","call_id":"inspect-notes","name":"inspect","arguments":"{\"action\":\"note_list\",\"arguments\":\"{}\"}"}]`,
+						Wire:       `[{"type":"reasoning","encrypted_content":"old-reviewer-state"},{"type":"function_call","call_id":"inspect-notes","name":"inspect","arguments":"{\"action\":\"note_list\",\"arguments\":\"{}\"}"}]`,
 						UsageKnown: true,
 					}, nil
 				}
-				if !strings.Contains(JSON(request.Messages), evidence) {
-					t.Fatal("review continued without the inspection evidence")
+				view := JSON(request.Messages)
+				if !strings.Contains(view, evidence) || strings.Contains(view, "old-reviewer-state") {
+					t.Fatal("review did not transfer inspection evidence as portable text")
 				}
 				return review.final, nil
 			})
@@ -181,9 +174,6 @@ func TestConversationModelsChangeBetweenReviewRounds(t *testing.T) {
 			}
 			if len(choices) != 2 || choices[0] != current.Approver || choices[1] != next {
 				t.Fatalf("review used %+v, want %+v then %+v", choices, current.Approver, next)
-			}
-			if len(compactionInputs) != 1 || compactionInputs[0].ProviderID != next.ProviderID || compactionInputs[0].ModelID != next.ModelID {
-				t.Fatalf("context transfer used %+v, want the destination model %+v", compactionInputs, next)
 			}
 		})
 	}

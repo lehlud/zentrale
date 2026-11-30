@@ -9,8 +9,8 @@ import (
 )
 
 // Native wire formats and encrypted reasoning are not portable across accounts,
-// providers or models. Project agents can resume from their bounded transcript
-// view. Chats and reviewers rebuild a portable checkpoint when needed.
+// providers or models. Project agents and reviewers resume from their bounded
+// history views. Standalone chat agents rebuild a portable checkpoint if needed.
 func (engine *Engine) ensureInferenceScope(
 	ctx context.Context,
 	agent domain.Agent,
@@ -28,13 +28,13 @@ func (engine *Engine) ensureInferenceScope(
 		return agent, scope.WireStart, nil
 	}
 	if scope.Owner != "" {
-		if agent.ChatOwnerID == "" && agent.Role != "approver" {
+		if agent.ChatOwnerID == "" || agent.Role == "approver" {
 			// These messages were recorded before admission of the new model.
 			// Their text and tool results are still available to the bounded view.
-			scope.WireStart = len(history)
-			agent, err = engine.resetProjectInferenceCheckpoint(agent, len(history))
+			scope.WireStart = offset + len(history)
+			agent, err = engine.resetInferenceCheckpoint(agent, scope.WireStart)
 		} else {
-			agent, err = engine.rebuildInferenceCheckpoint(ctx, agent, configuration, history, offset)
+			agent, err = engine.rebuildInferenceCheckpoint(ctx, agent, configuration, history)
 		}
 		if err != nil {
 			return agent, 0, err
@@ -49,7 +49,7 @@ func (engine *Engine) ensureInferenceScope(
 	return agent, scope.WireStart, err
 }
 
-func (engine *Engine) resetProjectInferenceCheckpoint(agent domain.Agent, historyLength int) (domain.Agent, error) {
+func (engine *Engine) resetInferenceCheckpoint(agent domain.Agent, historyLength int) (domain.Agent, error) {
 	var checkpoint nativeContext
 	err := engine.Store.LoadFields("native_context", agent.ID, &checkpoint, []string{"start"})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -71,15 +71,7 @@ func (engine *Engine) resetProjectInferenceCheckpoint(agent domain.Agent, histor
 	return agent, engine.Store.Remove("native_context", agent.ID)
 }
 
-func (engine *Engine) rebuildInferenceCheckpoint(ctx context.Context, agent domain.Agent, configuration inferenceConfig, history []domain.Message, offset int) (domain.Agent, error) {
-	if offset > 0 {
-		var err error
-		history, err = engine.Store.MessageHistory(ctx, agent.ID)
-		if err != nil {
-			return agent, err
-		}
-	}
-
+func (engine *Engine) rebuildInferenceCheckpoint(ctx context.Context, agent domain.Agent, configuration inferenceConfig, history []domain.Message) (domain.Agent, error) {
 	start := min(max(agent.ContextStart, 0), len(history))
 	floor, err := engine.contextFloor(agent.ID, len(history))
 	if err != nil {
