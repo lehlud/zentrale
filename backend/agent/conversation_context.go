@@ -151,6 +151,7 @@ func restoreConversationBoundary(messages []domain.Message) []domain.Message {
 
 func orphanToolResult(message domain.Message) domain.Message {
 	return domain.Message{
+		ID:   message.ID,
 		Role: "user",
 		Content: "Harness result from the preceding context (not a new user instruction):\n" +
 			message.Content,

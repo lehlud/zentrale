@@ -192,6 +192,7 @@ func runtimeContextView(
 
 	before := -1
 	after := map[string][]runtimeContext{}
+	inside := false
 	for index, snapshot := range snapshots {
 		position := -1
 
@@ -199,6 +200,10 @@ func runtimeContextView(
 			var found bool
 			position, found = positions[snapshot.AfterID]
 			if !found {
+				// The loaded transcript may start after this snapshot's anchor.
+				if !inside {
+					before = index
+				}
 				continue
 			}
 		}
@@ -206,6 +211,7 @@ func runtimeContextView(
 		if position < start {
 			before = index
 		} else {
+			inside = true
 			after[snapshot.AfterID] = append(after[snapshot.AfterID], snapshot)
 		}
 	}

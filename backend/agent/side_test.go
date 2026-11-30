@@ -112,6 +112,37 @@ func TestSideCloseCancelsInferenceAndReleasesAdmission(t *testing.T) {
 	}
 }
 
+func TestSideAnswersAsSoonAsRetrievalRepeatsTheSameEvidence(t *testing.T) {
+	const question = "What did the run establish?"
+	const evidence = "This measurement passed on the first attempt."
+	const id = "side-evidence"
+	attempts := 0
+	engine, root := testEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		attempts++
+		if attempts <= 2 {
+			return responseCalls(providers.Call{ID: fmt.Sprint(attempts), Name: "thread_history", Arguments: map[string]any{"messageId": id}}), nil
+		}
+		if attempts != 3 || len(request.Tools) != 0 || !strings.Contains(JSON(request.Messages), evidence) ||
+			request.Messages[len(request.Messages)-1].Content != question {
+			t.Fatal("repeated reads did not transition directly to a grounded answer")
+		}
+		return providers.Result{Text: evidence}, nil
+	}))
+	message := domain.Message{ID: id, AgentID: root.ID, Role: "assistant", Content: evidence}
+	if err := engine.Store.Save("message", id, root.ID, message); err != nil {
+		t.Fatal(err)
+	}
+	session, err := engine.OpenSide(t.Context(), root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	answer, err := session.Ask(question, nil)
+	if err != nil || answer != evidence || attempts != 3 {
+		t.Fatalf("unexpected result %q after %d inferences: %v", answer, attempts, err)
+	}
+}
+
 func TestSideKeepsRoomForQuestionsAndToolResults(t *testing.T) {
 	const messageID = "long-evidence"
 	evidence := strings.Repeat("😀\"\n", 10000)
@@ -160,7 +191,7 @@ func TestSideKeepsRoomForQuestionsAndToolResults(t *testing.T) {
 		for index := range 6 {
 			toolCalls = append(toolCalls, providers.Call{
 				ID: fmt.Sprintf("read-%d-%d", inferences, index), Name: "thread_history",
-				Arguments: map[string]any{"messageId": messageID, "offset": index * 6000, "bytes": 16000},
+				Arguments: map[string]any{"messageId": messageID, "offset": index*6000 + (inferences-4)*64, "bytes": 16000},
 			})
 		}
 		return responseCalls(toolCalls...), nil

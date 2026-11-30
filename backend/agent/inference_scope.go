@@ -42,7 +42,7 @@ func (engine *Engine) ensureInferenceScope(
 	}
 	if scope.Owner == "" && agent.BranchParentID != "" && agent.ChatOwnerID == "" {
 		// Older branches did not record the source conversation's wire boundary.
-		scope.WireStart = len(history)
+		scope.WireStart = offset + len(history)
 	}
 	scope.AgentID, scope.Owner = agent.ID, owner
 	err = engine.Store.Save("inference_scope", agent.ID, agent.ID, scope)
@@ -96,17 +96,20 @@ func (engine *Engine) rebuildInferenceCheckpoint(ctx context.Context, agent doma
 }
 
 func (engine *Engine) contextFloor(agentID string, historyLength int) (int, error) {
-	rows, err := engine.listAll("context_boundary", &agentID)
-	if err != nil || len(rows) == 0 {
-		return 0, err
-	}
+	start, err := engine.loadContextFloor(agentID)
+	return min(start, historyLength), err
+}
 
+func (engine *Engine) loadContextFloor(agentID string) (int, error) {
 	var boundary struct {
 		Start int `json:"start"`
 	}
-	if err := decode(JSON(rows[0]), &boundary); err != nil {
+	err := engine.Store.Load("context_boundary", agentID, &boundary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
 		return 0, err
 	}
-
-	return min(max(boundary.Start, 0), historyLength), nil
+	return max(boundary.Start, 0), nil
 }

@@ -105,7 +105,9 @@ func (stream *anthropicStream) result() (map[string]any, error) {
 	}
 
 	switch asString(stream.message["stop_reason"]) {
-	case "max_tokens", "model_context_window_exceeded":
+	case "model_context_window_exceeded":
+		return nil, &ResponseError{Reason: "model_context_window_exceeded"}
+	case "max_tokens":
 		return nil, errors.New("provider did not complete the response; retry the request")
 	}
 

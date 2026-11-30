@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lehlud/zentrale/domain"
@@ -43,10 +44,9 @@ func TestProjectContextUsesCurrentRuntimeStateAndPreservesAuditHistory(t *testin
 	_, second, err := engine.prepareContext(context.Background(), agent, configuration, false)
 	if err != nil ||
 		engine.buildSystemPrompt(agent) != system ||
-		len(second) != len(first) ||
-		second[0].ID == first[0].ID ||
-		!strings.Contains(second[0].Content, "Verify the change") ||
-		!reflect.DeepEqual(first[1:], second[1:]) {
+		len(second) != len(first)+1 ||
+		!reflect.DeepEqual(first, second[:len(first)]) ||
+		!strings.Contains(second[len(first)].Content, "Verify the change") {
 		t.Fatal("runtime change lost the current snapshot or changed the recent messages", err)
 	}
 
@@ -136,7 +136,7 @@ func TestProjectContextKeepsConsecutiveLargeToolResultsOnLargeModels(t *testing.
 		)
 	}
 	const window, overhead = 1_000_000, 8_000
-	messages, err := recentProjectContext(agent, history, 0, nil, "", window, overhead)
+	messages, err := recentProjectContext(agent, history, 0, nil, "", window, overhead, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,72 @@ func TestProjectContextKeepsConsecutiveLargeToolResultsOnLargeModels(t *testing.
 	}
 }
 
+func TestProjectContextKeepsToolResultsTogetherAcrossRuntimeUpdates(t *testing.T) {
+	calls := responseCalls(
+		providers.Call{ID: "first", Name: "read_file"},
+		providers.Call{ID: "second", Name: "read_file"},
+	)
+	history := []domain.Message{
+		{Role: "assistant", Wire: calls.Wire},
+		{ID: "page-one", Role: "tool", CallID: "first", Content: "First result"},
+		{ID: "page-two", Role: "tool", CallID: "second", Content: "Second result"},
+	}
+	snapshots := []runtimeContext{{ID: "update", AfterID: "page-one", Content: "Updated notes"}}
+	view, err := recentProjectContext(domain.Agent{}, history, 0, snapshots, "", 128_000, 1_000, 0, nil)
+	if err != nil || len(view) != 4 || view[1].CallID != "first" || view[2].CallID != "second" || view[3].Content != "Updated notes" {
+		t.Fatalf("runtime update split a native tool result batch: %v, %v", view, err)
+	}
+}
+
+func TestProjectContextPreservesProviderPrefixAcrossToolRoundsAndNoteUpdates(t *testing.T) {
+	engine, agent := testEngine(t, providerFunction(func(context.Context, providers.Request) (providers.Result, error) {
+		t.Fatal("routine context preparation called a model")
+		return providers.Result{}, nil
+	}))
+	appendMessage := func(role, content string) {
+		t.Helper()
+		if err := engine.appendMessage(agent.ID, role, content, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendMessage("user", "Keep this original instruction.")
+	for index := range recentProjectMessageLimit + 12 {
+		appendMessage("assistant", fmt.Sprintf("Stored observation %d", index))
+	}
+	ctx := context.WithValue(t.Context(), projectPromptKey{}, &projectPrompt{start: -1})
+	configuration := inferenceConfig{Model: domain.LanguageModel{ContextWindow: 128_000}}
+	_, first, err := engine.prepareContext(ctx, agent, configuration, false, 1_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range 3 {
+		appendMessage("assistant", fmt.Sprintf("Current change %d", index))
+		if _, err := engine.note(agent, "note_save", map[string]any{"title": fmt.Sprintf("Note %d", index), "content": fmt.Sprintf("Current finding %d", index)}); err != nil {
+			t.Fatal(err)
+		}
+		_, next, err := engine.prepareContext(ctx, agent, configuration, false, 1_000)
+		if err != nil || len(next) <= len(first) || !reflect.DeepEqual(next[:len(first)], first) {
+			t.Fatalf("round %d rewrote the cached prefix: %v", index, err)
+		}
+		if !strings.Contains(JSON(next[len(first):]), fmt.Sprintf("Current finding %d", index)) {
+			t.Fatal("the current note was not sent")
+		}
+		first = next
+	}
+	for index := range recentProjectMessageLimit {
+		appendMessage("assistant", fmt.Sprintf("New observation %d", index))
+	}
+	_, rotated, err := engine.prepareContext(ctx, agent, configuration, false, 1_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := JSON(rotated)
+	if !strings.Contains(encoded, "Keep this original instruction.") || !strings.Contains(encoded, "Current finding 2") ||
+		strings.Contains(encoded, "Stored observation") || !strings.Contains(encoded, "New observation 23") {
+		t.Fatalf("rotation lost instructions, current notes or the latest observation: %v", err)
+	}
+}
+
 func TestProjectContextKeepsParentAssignmentOutsideTheRecentWindow(t *testing.T) {
 	worker := domain.Agent{ID: "worker", Role: "subagent"}
 	assignment := domain.Message{ID: "assignment", AgentID: worker.ID, Role: "event", Content: JSON(map[string]any{
@@ -158,9 +224,46 @@ func TestProjectContextKeepsParentAssignmentOutsideTheRecentWindow(t *testing.T)
 	for range recentProjectMessageLimit {
 		history = append(history, domain.Message{Role: "assistant", Content: "Progress observation."})
 	}
-	messages, err := recentProjectContext(worker, history, 0, nil, "", 16_000, 1_000)
+	messages, err := recentProjectContext(worker, history, 0, nil, "", 16_000, 1_000, 0, nil)
 	if err != nil || len(messages) != recentProjectMessageLimit+1 || !reflect.DeepEqual(messages[0], assignment) {
 		t.Fatal("window lost the parent task or changed its role", err)
+	}
+}
+
+func TestProjectInferenceRetriesContextLimitWithSmallerLocalHistory(t *testing.T) {
+	for _, rejectAgain := range []bool{false, true} {
+		t.Run(fmt.Sprint(rejectAgain), func(t *testing.T) {
+			const request = "Continue the same project task."
+			const diagnosis = "context_length_exceeded"
+			var attempts atomic.Int32
+			firstCost := 0
+			engine, agent := testEngine(t, providerFunction(func(_ context.Context, input providers.Request) (providers.Result, error) {
+				cost := estimatedMessageTokens(input.Messages)
+				if attempts.Add(1) == 1 {
+					firstCost = cost
+					return providers.Result{}, &providers.HTTPError{Status: 400, Code: diagnosis}
+				}
+				if cost > firstCost*2/3 || !strings.Contains(JSON(input.Messages), request) {
+					t.Fatalf("retry lost the task or did not reduce the conversation: %d → %d", firstCost, cost)
+				}
+				if rejectAgain {
+					return providers.Result{}, &providers.HTTPError{Status: 400, Code: diagnosis}
+				}
+				return providers.Result{Text: "The task continued."}, nil
+			}))
+			for range 16 {
+				if err := engine.appendMessage(agent.ID, "assistant", strings.Repeat("Older observation. ", 240), "", "", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := engine.Prompt(agent.ID, request); err != nil {
+				t.Fatal(err)
+			}
+			finished := waitForAgent(t, engine, agent.ID)
+			if attempts.Load() != 2 || (finished.Error != "") != rejectAgain {
+				t.Fatalf("expected one recovery attempt, got %d. Agent error: %q", attempts.Load(), finished.Error)
+			}
+		})
 	}
 }
 
@@ -180,7 +283,7 @@ func TestProjectContextRetainsOriginalInstructionsWhenTheyFit(t *testing.T) {
 	}
 	const overhead = 1200
 	for _, window := range []int{128000, 8192} {
-		view, err := recentProjectContext(agent, history, 0, nil, "", window, overhead)
+		view, err := recentProjectContext(agent, history, 0, nil, "", window, overhead, 0, nil)
 		if err != nil || estimatedMessageTokens(view)+overhead > window*70/100 {
 			t.Fatalf("invalid project context for window %d: %v", window, err)
 		}

@@ -20,6 +20,14 @@ func (engine *Engine) prepareContext(
 	force bool,
 	promptTokens ...int,
 ) (domain.Agent, []domain.Message, error) {
+	overhead := 0
+	if len(promptTokens) > 0 {
+		overhead = promptTokens[0]
+	}
+	if !force && agentRecord.ChatOwnerID == "" && agentRecord.Role != "approver" {
+		return engine.prepareProjectContext(ctx, agentRecord, configuration, overhead)
+	}
+
 	var history []domain.Message
 	var offset int
 	var err error
@@ -57,17 +65,6 @@ func (engine *Engine) prepareContext(
 	floor = max(0, floor-offset)
 	contextStart := max(0, agentRecord.ContextStart-offset)
 	start := min(max(contextStart, floor), len(history))
-	overhead := 0
-
-	if len(promptTokens) > 0 {
-		overhead = promptTokens[0]
-	}
-
-	if !force && agentRecord.ChatOwnerID == "" && agentRecord.Role != "approver" {
-		messages, err := recentProjectContext(agentRecord, history[floor:], start-floor, snapshots, nativeWire, configuration.Model.ContextWindow, overhead)
-		return agentRecord, messages, err
-	}
-
 	// Keep original instructions available even when their messages leave the active window.
 	evidenceHistory := history
 	evidenceFloor := 0

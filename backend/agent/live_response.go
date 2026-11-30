@@ -191,7 +191,13 @@ func (engine *Engine) completeVisible(
 
 	result, err = engine.meteredInference(ctx, agentID, "main", request, true, func(ctx context.Context, request providers.Request) (providers.Result, error) {
 		writer = engine.beginResponse(agentID)
-		request.OnText = writer.append
+		onText := request.OnText
+		request.OnText = func(text string) {
+			writer.append(text)
+			if onText != nil {
+				onText(text)
+			}
+		}
 		request.OnRetry = func(providers.Retry) { writer.reset() }
 		return engine.Provider.Complete(ctx, request)
 	})

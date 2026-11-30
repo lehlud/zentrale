@@ -30,7 +30,7 @@ func (failure *HTTPError) Error() string {
 		return (&ResponseError{Code: "cyber_policy"}).Error()
 	}
 	if failure.Status == http.StatusBadRequest {
-		if failure.contextLimit || strings.EqualFold(failure.Code, "context_length_exceeded") {
+		if IsContextLimitError(failure) {
 			return "provider HTTP 400 (context length exceeded)"
 		}
 		return "provider HTTP 400 (bad request)"
@@ -73,7 +73,9 @@ func providerHTTPFailure(response *http.Response) *HTTPError {
 		if errorType == "" {
 			message := strings.ToLower(envelope.Error.Message)
 			failure.contextLimit = strings.Contains(message, "maximum context length") ||
-				strings.Contains(message, "context length exceeded")
+				strings.Contains(message, "context length exceeded") ||
+				strings.HasPrefix(message, "prompt is too long") ||
+				(strings.Contains(message, "input token count") && strings.Contains(message, "exceeds the maximum number of tokens allowed"))
 		}
 	}
 	return failure

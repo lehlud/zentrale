@@ -13,6 +13,66 @@ func (i *Instance) MessageHistory(ctx context.Context, agentID string) ([]domain
 	return i.readMessageHistory(ctx, agentID, "", "")
 }
 
+type ProjectHistory struct {
+	EarlierInstructions []domain.Message
+	Recent              []domain.Message
+	Total               int
+}
+
+// Read the recent suffix and the older records needed for instruction retention
+// in one SQLite snapshot. The audit transcript stays available for explicit reads.
+func (i *Instance) ProjectHistory(ctx context.Context, agentID string, floor, limit int, includeEvents bool) (ProjectHistory, error) {
+	var history ProjectHistory
+	if i == nil || i.Closed() {
+		return history, errClosed
+	}
+	rows, err := i.readDB().QueryContext(ctx, `
+		WITH recent AS MATERIALIZED (
+			SELECT data, created_at, id FROM resources
+			WHERE kind='message' AND parent_id=:agent
+			ORDER BY created_at DESC, id DESC LIMIT :limit
+		), first_recent AS (
+			SELECT created_at, id FROM recent ORDER BY created_at, id LIMIT 1
+		), floor AS (
+			SELECT created_at, id FROM resources
+			WHERE kind='message' AND parent_id=:agent
+			ORDER BY created_at, id LIMIT 1 OFFSET :floor
+		), selected AS (
+			SELECT data, created_at, id, 1 AS recent FROM recent
+			UNION ALL
+			SELECT data, created_at, id, 0 FROM resources
+			WHERE kind='message' AND parent_id=:agent
+			AND (created_at, id)>=(SELECT created_at, id FROM floor)
+			AND (created_at, id)<(SELECT created_at, id FROM first_recent)
+			AND (data->>'role'='user' OR (:events AND data->>'role'='event'))
+		)
+		SELECT data, recent, (
+			SELECT count(*) FROM resources WHERE kind='message' AND parent_id=:agent
+		) FROM selected ORDER BY created_at, id`,
+		sql.Named("agent", agentID), sql.Named("limit", limit), sql.Named("floor", floor), sql.Named("events", includeEvents))
+	if err != nil {
+		return history, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data []byte
+		var recent bool
+		if err := rows.Scan(&data, &recent, &history.Total); err != nil {
+			return history, err
+		}
+		var message domain.Message
+		if err := json.Unmarshal(data, &message); err != nil {
+			return history, err
+		}
+		if recent {
+			history.Recent = append(history.Recent, message)
+		} else {
+			history.EarlierInstructions = append(history.EarlierInstructions, message)
+		}
+	}
+	return history, rows.Err()
+}
+
 // ReviewHistory returns a suffix starting at an event boundary. The latest
 // review and all its inspections remain intact. The offset keeps context
 // boundaries in the same coordinates as the full audit history.

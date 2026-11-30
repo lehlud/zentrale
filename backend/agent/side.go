@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,9 +264,10 @@ func (session *SideSession) Ask(question string, emit func(SideUpdate)) (string,
 	prior := recentSideExchanges(session.history, min(budget/3, budget*2/3-questionCost))
 	var rounds [][]domain.Message
 	publishedText := false
+	repeatedRetrieval := false
 
 	for step := 1; ; step++ {
-		final := step == sideInferenceRounds
+		final := repeatedRetrieval || step == sideInferenceRounds
 		system, requestTools, requestOverhead := sideInstructions, tools, overhead
 		if final {
 			system, requestTools = sideFinalInstructions, nil
@@ -368,6 +370,14 @@ func (session *SideSession) Ask(question string, emit func(SideUpdate)) (string,
 		maxBytes := min(8000, (available*4/len(result.Calls))-3)
 		for _, call := range result.Calls {
 			round = append(round, domain.Message{Role: "tool", CallID: call.ID, ToolName: call.Name, Content: session.readSidePage(call, maxBytes)})
+		}
+		if len(rounds) > 0 && slices.EqualFunc(rounds[len(rounds)-1][1:], round[1:], func(previous, current domain.Message) bool {
+			return previous.ToolName == current.ToolName && previous.Content == current.Content
+		}) {
+			// The preceding round already contains this evidence in full. Ask for
+			// the answer without replaying identical results or paying for more reads.
+			repeatedRetrieval = true
+			continue
 		}
 		rounds = append(rounds, round)
 	}

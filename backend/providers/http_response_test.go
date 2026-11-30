@@ -79,6 +79,8 @@ func TestProviderBadRequestDisplaysContextCategoryWithoutResponseText(t *testing
 		{"typed router error", `{"error":{"code":400,"message":"private input","metadata":{"error_type":"context_length_exceeded"}}}`, "context length exceeded"},
 		{"router message", `{"error":{"code":400,"message":"This model's maximum context length is 4096 tokens. private input"}}`, "context length exceeded"},
 		{"text code", `{"error":{"code":"context_length_exceeded","message":"private input"}}`, "context length exceeded"},
+		{"messages context limit", `{"error":{"type":"invalid_request_error","message":"prompt is too long: private input"}}`, "context length exceeded"},
+		{"gemini context limit", `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"The input token count (90000) exceeds the maximum number of tokens allowed (65536)."}}`, "context length exceeded"},
 		{"unknown bad request", `{"error":{"code":"private input","param":"private input","message":"private input"}}`, "bad request"},
 		{"typed policy decision", `{"error":{"code":"cyber_policy","message":"maximum context length private input"}}`, "cyber_policy"},
 	} {

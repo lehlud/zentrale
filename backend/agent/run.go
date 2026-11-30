@@ -77,6 +77,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 	consecutiveCommentary := 0
 	firstRound := true
 	var turnContext context.Context
+	var projectContext *projectPrompt
 	defer func() { providers.CloseResponsesTurn(turnContext) }()
 	var turnRevision uint64
 	var turnModel domain.ModelChoice
@@ -140,6 +141,10 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		if turnContext == nil || turnRevision != processedRevision || turnModel != choice {
 			providers.CloseResponsesTurn(turnContext)
 			turnContext = withTurnImages(withToolFeedback(providers.WithResponsesTurn(ctx)))
+			if !shortChat {
+				projectContext = &projectPrompt{start: -1}
+				turnContext = context.WithValue(turnContext, projectPromptKey{}, projectContext)
+			}
 			turnRevision, turnModel = processedRevision, choice
 		}
 
@@ -187,6 +192,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		}
 
 		messages = append(messages, observation...)
+		published := false
 		result, assistant, err := engine.completeVisible(roundContext, agentID, providers.Request{
 			Config:         configuration.Provider,
 			ReasoningLevel: configuration.ReasoningLevel,
@@ -197,11 +203,16 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 
 			Tools:    tools,
 			CacheKey: agentRecord.ID,
+			OnText:   func(text string) { published = published || text != "" },
 		})
 		if errors.Is(err, errConversationModelChanged) {
 			continue
 		}
 		if err != nil {
+			if projectContext != nil && projectContext.limit == 0 && !published && result.Text == "" && len(result.Calls) == 0 && providers.IsContextLimitError(err) {
+				projectContext.limit = max(1, estimatedMessageTokens(messages)*2/3)
+				continue
+			}
 			return processedRevision, err
 		}
 

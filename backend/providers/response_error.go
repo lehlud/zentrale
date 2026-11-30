@@ -16,6 +16,22 @@ func IsCyberPolicyError(err error) bool {
 	return errors.As(err, &httpFailure) && strings.EqualFold(httpFailure.Code, "cyber_policy")
 }
 
+// IsContextLimitError accepts a context diagnostic, never a generic HTTP 400.
+func IsContextLimitError(err error) bool {
+	if IsCyberPolicyError(err) {
+		return false
+	}
+	isLimit := func(value string) bool {
+		return strings.EqualFold(value, "context_length_exceeded") || strings.EqualFold(value, "model_context_window_exceeded")
+	}
+	var response *ResponseError
+	if errors.As(err, &response) {
+		return isLimit(response.Code) || isLimit(response.Reason)
+	}
+	var httpFailure *HTTPError
+	return errors.As(err, &httpFailure) && (httpFailure.contextLimit || isLimit(httpFailure.Code))
+}
+
 // ResponseError retains the terminal provider diagnostic without retaining the
 // response envelope, unfinished text, encrypted reasoning or tool arguments.
 type ResponseError struct {
