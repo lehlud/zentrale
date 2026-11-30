@@ -127,13 +127,23 @@ for (const childView of [false, true]) {
   });
 }
 
-test("a policy rejection keeps the project composer available without offering a retry", async ({
+test("retry after a policy rejection focuses the composer for a new instruction", async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
   await page.routeWebSocket("**/events?*", () => {});
+  const mutations: { query: string; text?: string }[] = [];
   await page.route("**/graphql", async (route) => {
-    const { query } = route.request().postDataJSON();
+    const { query, variables } = route.request().postDataJSON();
+    if (/^\s*mutation\b/.test(query)) {
+      mutations.push({ query, text: variables?.text });
+      if (query.includes("submitInput(")) {
+        await route.fulfill({
+          json: { data: { submitInput: { ...variables, status: "active" } } },
+        });
+        return;
+      }
+    }
     const data = /\bstatus\s*\{/.test(query)
       ? { status: adminStatus }
       : isTranscriptQuery(query)
@@ -156,12 +166,28 @@ test("a policy rejection keeps the project composer available without offering a
   await expect(
     history.getByText(/Präzisiere in einer neuen Nachricht das Ziel/),
   ).toBeVisible();
-  await expect(
-    history.getByRole("button", { name: "Erneut versuchen" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("textbox", { name: "Aufgabe oder neue Instruktion" }),
-  ).toBeEditable();
+  const composer = page.getByRole("textbox", {
+    name: "Aufgabe oder neue Instruktion",
+  });
+  await composer.fill("Ungesendeter Entwurf");
+  await history
+    .getByRole("button", { name: "Erneut versuchen", exact: true })
+    .click();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("Ungesendeter Entwurf");
+  expect(mutations).toEqual([]);
+
+  const clarification =
+    "Bitte nur die vorhandene Dokumentation zusammenfassen.";
+  await composer.fill(clarification);
+  await page
+    .getByRole("button", { name: "Nachricht senden", exact: true })
+    .click();
+  await expect
+    .poll(() => mutations)
+    .toEqual([
+      { query: expect.stringContaining("submitInput("), text: clarification },
+    ]);
 });
 
 test("a read-only project shows the current thread and its running jobs without write controls", async ({

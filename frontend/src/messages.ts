@@ -272,6 +272,8 @@ export const english: Record<string, string> = {
   "Nachricht erneut senden": "Retry sending message",
   "Noch nicht übernommen": "Not accepted yet",
   "Verarbeitung fortsetzen": "Resume processing",
+  "Der Anbieter hat die Modellanfrage abgelehnt.":
+    "The provider declined the model request.",
   "Der Arbeitsstand bleibt erhalten. Präzisiere in einer neuen Nachricht das Ziel und den zulässigen Umfang.":
     "Your progress is saved. Clarify the goal and authorized scope in a new message.",
   "Der Arbeitsstand bleibt erhalten. Präzisiere das Ziel und den zulässigen Umfang im Hauptchat.":

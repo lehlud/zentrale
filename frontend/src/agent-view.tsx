@@ -97,18 +97,21 @@ export function AgentView({
     />
   );
   const agentError = current?.error;
-  const agentFailure =
-    agentError !== data?.goal?.reason &&
-    agentError !== "service shut down" &&
-    agentError !== "service restarted"
-      ? agentError
-      : undefined;
   const policyBlocked =
     current?.status === "error" &&
     (data?.agentRunState?.phase === "cyber_policy" ||
       /^provider did not complete the response \(cyber_policy[;)]/.test(
-        agentFailure ?? "",
+        agentError ?? "",
       ));
+  const agentFailure = policyBlocked
+    ? agentError ||
+      data?.agentRunState?.error ||
+      "Der Anbieter hat die Modellanfrage abgelehnt."
+    : agentError !== data?.goal?.reason &&
+        agentError !== "service shut down" &&
+        agentError !== "service restarted"
+      ? agentError
+      : undefined;
   const canContinue =
     current?.role === "main" &&
     ((current.status === "interrupted" && !agentFailure) ||
@@ -153,6 +156,17 @@ export function AgentView({
       "default",
       { announce: false },
     );
+  let retryFailure: (() => void) | undefined;
+  if (error) {
+    retryFailure = () => api.refresh();
+  } else if (agentFailure && !readOnly && current?.role !== "approver") {
+    if (!policyBlocked) {
+      retryFailure = resume;
+    } else if (current?.role === "main") {
+      retryFailure = () =>
+        viewport.composer.current?.querySelector("textarea")?.focus();
+    }
+  }
   const inspectionDialog = inspection && (
     <Inspect title={inspection.title} onClose={() => setInspection(null)}>
       {inspection.kind === "model" ? (
@@ -365,16 +379,7 @@ export function AgentView({
             agentFailure ||
             undefined
           }
-          onRetry={
-            error
-              ? () => api.refresh()
-              : agentFailure &&
-                  !readOnly &&
-                  !policyBlocked &&
-                  current?.role !== "approver"
-                ? resume
-                : undefined
-          }
+          onRetry={retryFailure}
         />
         {policyBlocked && !readOnly && (
           <p className="my-3 text-sm text-muted">
