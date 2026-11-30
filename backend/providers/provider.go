@@ -114,6 +114,7 @@ var defaults = map[string]string{
 	"openai":      "https://api.openai.com/v1",
 	"anthropic":   "https://api.anthropic.com/v1",
 	"openrouter":  "https://openrouter.ai/api/v1",
+	"commandcode": "https://api.commandcode.ai/inference/v1",
 	"featherless": "https://api.featherless.ai/v1",
 	"opencode":    "https://opencode.ai/zen/v1",
 	"mistral":     "https://api.mistral.ai/v1",
@@ -130,7 +131,7 @@ func Validate(configuration *domain.Provider) error {
 		return errors.New("prompt cache mode must be auto, off or explicit")
 	}
 	switch configuration.Kind {
-	case "openai", "anthropic", "openrouter", "opencode", "mistral", "litellm", "gemini", "featherless", "modal", "replicate", "fal":
+	case "openai", "anthropic", "openrouter", "commandcode", "opencode", "mistral", "litellm", "gemini", "featherless", "modal", "replicate", "fal":
 	default:
 		return errors.New("unsupported provider")
 	}
@@ -279,6 +280,10 @@ func (client *HTTPClient) post(
 	defer req.Body.Close()
 
 	stream := streamRequest{kind: configuration.Kind}
+	if configuration.Kind == "commandcode" && endpoint == "/messages" {
+		req.Header.Set("anthropic-version", "2023-06-01")
+		stream.kind = "anthropic"
+	}
 
 	if len(callbacks) > 0 {
 		stream.onText = callbacks[0].onText
@@ -345,6 +350,18 @@ func (client *HTTPClient) Complete(ctx context.Context, request Request) (result
 		return client.anthropic(ctx, request)
 	case "gemini":
 		return client.gemini(ctx, request)
+	case "commandcode":
+		if strings.TrimSpace(request.Config.Credential) == "" {
+			return Result{}, errors.New("connect Command Code MOAT with an API key before requesting inference")
+		}
+		switch request.Model.InferenceEndpoint {
+		case "/messages":
+			return client.anthropic(ctx, request)
+		case "/chat/completions":
+			return client.chat(ctx, request)
+		default:
+			return Result{}, errors.New("selected model has no supported Command Code endpoint; refresh available models")
+		}
 	default:
 		return client.chat(ctx, request)
 	}

@@ -82,6 +82,21 @@ func decodeModel(provider domain.Provider, record map[string]any) (domain.Langua
 	}
 
 	model := domain.LanguageModel{ID: id, ProviderID: provider.ID, Name: name}
+	if provider.Kind == "commandcode" {
+		for _, endpoint := range array(record["supported_endpoints"]) {
+			switch text(endpoint) {
+			case "/messages":
+				if model.InferenceEndpoint == "" {
+					model.InferenceEndpoint = "/messages"
+				}
+			case "/chat/completions":
+				model.InferenceEndpoint = "/chat/completions"
+			}
+		}
+		if model.InferenceEndpoint == "" {
+			return domain.LanguageModel{}, false
+		}
+	}
 	model.ReasoningLevels = catalogReasoningLevels(record["supported_reasoning_levels"])
 
 	for _, field := range []string{

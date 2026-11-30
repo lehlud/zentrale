@@ -44,7 +44,8 @@ func (engine *Engine) CreateWithModelsFor(
 	if err := engine.Store.Load("project", projectID, &project); err != nil {
 		return domain.Agent{}, err
 	}
-	if (userID != "" && userID != project.Owner()) || parentID != "" {
+	allowPrivateDefault := (userID == "" || userID == project.Owner()) && parentID == ""
+	if !allowPrivateDefault {
 		for _, choice := range []domain.ModelChoice{mainChoice, approverChoice} {
 			if choice.ProviderID == "" {
 				continue
@@ -62,7 +63,7 @@ func (engine *Engine) CreateWithModelsFor(
 		}
 	}
 
-	mainChoice, err := engine.resolveScopedChoice(ProjectModels, project.Owner(), mainChoice, "main")
+	mainChoice, err := engine.resolveScopedChoiceWithDefaults(ProjectModels, project.Owner(), mainChoice, "main", allowPrivateDefault)
 	if err != nil {
 		return domain.Agent{}, err
 	}
@@ -72,7 +73,7 @@ func (engine *Engine) CreateWithModelsFor(
 		return domain.Agent{}, err
 	}
 	if role == "main" {
-		approverChoice, err = engine.resolveScopedChoice(ProjectModels, project.Owner(), approverChoice, "approver")
+		approverChoice, err = engine.resolveScopedChoiceWithDefaults(ProjectModels, project.Owner(), approverChoice, "approver", allowPrivateDefault)
 		if err != nil {
 			return domain.Agent{}, err
 		}

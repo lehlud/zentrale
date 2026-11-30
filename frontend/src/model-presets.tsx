@@ -2,7 +2,7 @@ import { Button, Link } from "@heroui/react";
 import { useState } from "react";
 
 import { useAPI, useQuery } from "./api";
-import type { Provider } from "./generated";
+import type { ModelProvider as CatalogProvider, Provider } from "./generated";
 import {
   modelSelectionKey as key,
   type ModelSelection as ModelChoice,
@@ -123,16 +123,16 @@ function ScopeSettings({
   const api = useAPI();
   const action = useAction();
   const [draft, setDraft] = useState<Policy>();
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<"preset" | (typeof roles)[number]>();
   const { data, error } = useQuery<{
     modelPresetPolicy: Policy;
     personalModelDefaults?: ModelDefaults;
-    modelProviders: ModelProvider[];
+    modelProviders: CatalogProvider[];
   }>(
     `query($scope:String!,$personal:Boolean!){
     modelPresetPolicy(scope:$scope){configured presets{${choiceFields}} defaults{${defaultsFields}}}
     personalModelDefaults(scope:$scope) @include(if:$personal){${defaultsFields}}
-    modelProviders{id name}
+    modelProviders(includePersonal:$personal){id name personal}
   }`,
     { scope, personal },
   );
@@ -142,6 +142,7 @@ function ScopeSettings({
 
   const policy = data.modelPresetPolicy;
   const providers = data.modelProviders ?? [];
+  const personalProviders = providers.filter((provider) => provider.personal);
   const legacyChoices = new Map(
     roles.map((role) => [key(policy.defaults[role]), policy.defaults[role]]),
   );
@@ -193,59 +194,58 @@ function ScopeSettings({
         {t(scope === "chat" ? "Unterhaltungen" : "Projekte")}
       </h3>
       <Failure message={error || action.error} />
-      {personal && !policy.configured ? (
-        <p className="text-sm text-muted">
-          {t("Zuerst Modellfreigaben festlegen.")}
-        </p>
-      ) : (
+      {!personal && (
         <>
-          {!personal && (
-            <>
-              {!policy.configured && (
-                <p className="text-sm text-muted">
-                  {t(
-                    "Bisherige Standards gelten, bis du die Freigaben speicherst.",
-                  )}
-                </p>
+          {!policy.configured && (
+            <p className="text-sm text-muted">
+              {t(
+                "Bisherige Standards gelten, bis du die Freigaben speicherst.",
               )}
-              <ul className="space-y-1">
-                {value.presets.map((choice) => (
-                  <li
-                    key={key(choice)}
-                    className="flex items-center justify-between gap-2 text-sm"
-                  >
-                    <span className="break-all">
-                      {presetLabel(choice, providers)}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`${t("Entfernen")}: ${presetLabel(choice, providers)}`}
-                      onPress={() => remove(choice)}
-                    >
-                      {t("Entfernen")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              {providers.length ? (
-                <Button variant="secondary" onPress={() => setChoosing(true)}>
-                  {t("Modell freigeben")}
-                </Button>
-              ) : (
-                <Link href="#/providers">{t("Provider konfigurieren")}</Link>
-              )}
-            </>
+            </p>
           )}
-          {roles.map((role) => (
+          <ul className="space-y-1">
+            {value.presets.map((choice) => (
+              <li
+                key={key(choice)}
+                className="flex items-center justify-between gap-2 text-sm"
+              >
+                <span className="break-all">
+                  {presetLabel(choice, providers)}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`${t("Entfernen")}: ${presetLabel(choice, providers)}`}
+                  onPress={() => remove(choice)}
+                >
+                  {t("Entfernen")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {providers.length ? (
+            <Button variant="secondary" onPress={() => setChoosing("preset")}>
+              {t("Modell freigeben")}
+            </Button>
+          ) : (
+            <Link href="#/providers">{t("Provider konfigurieren")}</Link>
+          )}
+        </>
+      )}
+      {roles.map((role) => {
+        const choice = value.defaults[role];
+        const ownChoice = personalProviders.some(
+          (provider) => provider.id === choice.providerId,
+        );
+        return (
+          <div key={role} className="space-y-2">
             <PresetSelect
-              key={role}
               label={t(role === "main" ? "Standardmodell" : "Auto-Approver")}
               placeholder={t(
                 personal ? "Globaler Standard" : "Nicht festgelegt",
               )}
-              value={value.defaults[role]}
-              presets={value.presets}
+              value={choice}
+              presets={ownChoice ? [choice, ...value.presets] : value.presets}
               providers={providers}
               onChange={(choice) =>
                 setDraft({
@@ -254,24 +254,47 @@ function ScopeSettings({
                 })
               }
             />
-          ))}
-          <Button
-            isPending={action.busy}
-            isDisabled={!draft && (personal || policy.configured)}
-            onPress={() => action.run(save)}
-          >
-            {t("Speichern")}
-          </Button>
-        </>
-      )}
+            {personalProviders.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onPress={() => setChoosing(role)}
+              >
+                {t("Persönliches Modell")}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      <Button
+        isPending={action.busy}
+        isDisabled={!draft && (personal || policy.configured)}
+        onPress={() => action.run(save)}
+      >
+        {t("Speichern")}
+      </Button>
       {choosing && (
         <ModelChooser
-          title={t("Modell freigeben")}
-          value={emptyChoice}
-          providers={providers}
-          onClose={() => setChoosing(false)}
+          title={t(
+            choosing === "preset"
+              ? "Modell freigeben"
+              : choosing === "main"
+                ? "Standardmodell"
+                : "Auto-Approver",
+          )}
+          value={choosing === "preset" ? emptyChoice : value.defaults[choosing]}
+          providers={choosing === "preset" ? providers : personalProviders}
+          role={choosing === "preset" ? "main" : choosing}
+          onClose={() => setChoosing(undefined)}
           onChange={(choice) => {
-            if (!value.presets.some((item) => key(item) === key(choice))) {
+            if (choosing !== "preset") {
+              setDraft({
+                ...value,
+                defaults: { ...value.defaults, [choosing]: choice },
+              });
+            } else if (
+              !value.presets.some((item) => key(item) === key(choice))
+            ) {
               setDraft({ ...value, presets: [...value.presets, choice] });
             }
           }}

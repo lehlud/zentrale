@@ -128,8 +128,8 @@ func (builder *schemaBuilder) modelPresetFields(queries, mutations graphql.Field
 			}
 
 			defaults, err := server.Engine.EffectiveModelDefaults(agent.ChatModels, user.ID)
-			if presets == nil && defaults.Main != (domain.ModelChoice{}) {
-				presets = []domain.ModelChoice{defaults.Main}
+			if defaults.Main.ModelID != "" && !slices.Contains(presets, defaults.Main) {
+				presets = append([]domain.ModelChoice{defaults.Main}, presets...)
 			}
 			return mapOf(agent.ModelPresetPolicy{Presets: presets, Defaults: defaults}), err
 		}),

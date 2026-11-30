@@ -30,11 +30,8 @@ export function NewConversation({
   const api = useAPI();
   const user = useSessionUser();
   const admin = user?.role === "admin";
-  const { data, error, loading } = useQuery<
-    Pick<Config, "modelDefaults" | "projects">
-  >(`{
+  const { data, error, loading } = useQuery<Pick<Config, "projects">>(`{
     projects(limit:500){id name archived readOnlyMemberIds operation { active }}
-    modelDefaults{main{modelId} approver{modelId}}
   }`);
   const [selected, setSelected] = useState(projectId);
   const [models, setModels] = useState<{
@@ -56,8 +53,13 @@ export function NewConversation({
   const permittedID = projects.some((project) => project.id === selectedID)
     ? selectedID
     : "";
-  const catalog = useQuery<{ modelProviders: ModelProvider[] }>(
-    "query($projectId:String!){modelProviders(projectId:$projectId,includePersonal:true){id name personal}}",
+  const catalog = useQuery<
+    Pick<Config, "modelDefaults"> & { modelProviders: ModelProvider[] }
+  >(
+    `query($projectId:String!){
+      modelProviders(projectId:$projectId,includePersonal:true){id name personal}
+      modelDefaults(projectId:$projectId){main{modelId} approver{modelId}}
+    }`,
     { projectId: permittedID },
     { enabled: Boolean(permittedID) },
   );
@@ -73,8 +75,11 @@ export function NewConversation({
     };
   }, []);
 
-  const ready = Boolean(
-    data?.modelDefaults.main.modelId && data?.modelDefaults.approver.modelId,
+  const defaults = catalog.data?.modelDefaults;
+  const ready = Boolean(defaults?.main.modelId && defaults?.approver.modelId);
+  const canCreate = Boolean(
+    (selection?.main ?? defaults?.main)?.modelId &&
+    (selection?.approver ?? defaults?.approver)?.modelId,
   );
   const create = async (id: string, choices?: typeof selection) => {
     const result = await api.mutate<{ createAgent: Agent }>(
@@ -238,7 +243,9 @@ export function NewConversation({
                     onPress={() => setPicking(role)}
                   >
                     {t(role === "main" ? "Hauptagent" : "Auto-Approver")}:{" "}
-                    {selection?.[role]?.modelId || t("Standard")}
+                    {selection?.[role]?.modelId ||
+                      defaults?.[role]?.modelId ||
+                      t("Standard")}
                   </Button>
                 ))}
               </div>
@@ -246,11 +253,7 @@ export function NewConversation({
             <div className="flex justify-end">
               <Button
                 type="submit"
-                isDisabled={
-                  !permittedID ||
-                  catalog.loading ||
-                  (!ready && !(selection?.main && selection?.approver))
-                }
+                isDisabled={!permittedID || catalog.loading || !canCreate}
                 className="min-h-11"
               >
                 {t("Unterhaltung starten")}

@@ -337,6 +337,7 @@ export type LanguageModel = {
   cachedPrice: number;
   contextWindow: number;
   id: string;
+  inferenceEndpoint: string;
   inputPrice: number;
   metadataEstimated: boolean;
   name: string;

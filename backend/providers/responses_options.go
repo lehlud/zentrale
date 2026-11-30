@@ -101,23 +101,28 @@ func addResponsesBreakpoints(body map[string]any) {
 }
 
 func rejectedCacheOption(failure error) bool {
+	param := rejectedRequestParameter(failure)
+	return strings.Contains(param, "prompt_cache_options") || strings.Contains(param, "prompt_cache_breakpoint")
+}
+
+func rejectedRequestParameter(failure error) string {
 	if IsCyberPolicyError(failure) {
-		return false
+		return ""
 	}
 	var httpFailure *HTTPError
 	var responseFailure *ResponseError
 	param := ""
 	if errors.As(failure, &httpFailure) && (httpFailure.Status == 400 || httpFailure.Status == 422) {
 		switch httpFailure.Code {
-		case "", "unsupported_parameter", "invalid_request_error", "unsupported_value", "unknown_parameter":
+		case "", "unsupported_parameter", "invalid_request_error", "invalid_request", "unsupported_value", "unknown_parameter":
 			param = httpFailure.Param
 		}
 	}
 	if errors.As(failure, &responseFailure) {
 		switch responseFailure.Code {
-		case "", "unsupported_parameter", "invalid_request_error", "unsupported_value", "unknown_parameter":
+		case "", "unsupported_parameter", "invalid_request_error", "invalid_request", "unsupported_value", "unknown_parameter":
 			param = responseFailure.Param
 		}
 	}
-	return strings.Contains(param, "prompt_cache_options") || strings.Contains(param, "prompt_cache_breakpoint")
+	return param
 }

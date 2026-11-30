@@ -209,6 +209,89 @@ func TestReadOnlyProjectMemberCanFollowButCannotAct(t *testing.T) {
 	requireData(t, bob.query(t, `mutation{renameAgent(agentId:"readonly-agent",name:"Now writable")}`, nil))
 }
 
+func TestPersonalProviderDefaultsApplyOnlyWithinTheirOwnerScope(t *testing.T) {
+	admin, bob, bobID := settingsAccounts(t)
+	store := admin.engine.Store
+	global := domain.ModelChoice{ProviderID: "shared-models", ModelID: "example", ReasoningLevel: "default"}
+	private := domain.ModelChoice{ProviderID: "own-models", ModelID: "example", ReasoningLevel: "default"}
+	foreign := domain.ModelChoice{ProviderID: "foreign-models", ModelID: "example", ReasoningLevel: "default"}
+	for _, provider := range []domain.Provider{
+		{ID: global.ProviderID, Kind: "litellm"},
+		{ID: private.ProviderID, Kind: "litellm", OwnerID: domain.InitialUserID},
+		{ID: foreign.ProviderID, Kind: "litellm", OwnerID: bobID},
+	} {
+		if err := store.Save("provider", provider.ID, "", provider); err != nil {
+			t.Fatal(err)
+		}
+		model := domain.LanguageModel{ID: "example", ProviderID: provider.ID}
+		if err := store.Save("model", provider.ID+":"+model.ID, provider.ID, model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	globalDefaults := domain.ModelDefaults{Main: global, Approver: global}
+	if err := admin.engine.SaveModelDefaults(globalDefaults); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.engine.SaveModelPresetPolicy(agent.ChatModels, agent.ModelPresetPolicy{Presets: []domain.ModelChoice{global}, Defaults: globalDefaults}); err != nil {
+		t.Fatal(err)
+	}
+	const set = `mutation($scope:String!,$defaults:ModelDefaultsInput!){setPersonalModelDefaults(scope:$scope,defaults:$defaults)}`
+	for _, scope := range []string{agent.ChatModels, agent.ProjectModels} {
+		rejectSettings(t, admin, set, map[string]any{"scope": scope, "defaults": domain.ModelDefaults{Main: foreign}})
+		requireData(t, admin.query(t, set, map[string]any{"scope": scope, "defaults": domain.ModelDefaults{Main: private, Approver: private}}))
+	}
+	const options = `{shortChatModelOptions{presets{providerId} defaults{main{providerId}}}}`
+	for _, item := range []struct {
+		viewer   *apiFixture
+		provider string
+		count    int
+	}{{admin, private.ProviderID, 2}, {bob, global.ProviderID, 1}} {
+		data := requireData(t, item.viewer.query(t, options, nil))["shortChatModelOptions"].(map[string]any)
+		if len(data["presets"].([]any)) != item.count || data["defaults"].(map[string]any)["main"].(map[string]any)["providerId"] != item.provider {
+			t.Fatal("incorrect short chat defaults", data)
+		}
+	}
+	chat := requireData(t, admin.query(t, `mutation{createShortChat{name id}}`, nil))["createShortChat"].(map[string]any)
+	choices, err := admin.engine.ConversationModels(chat["id"].(string))
+	if err != nil || choices.Main != private || choices.Approver != private {
+		t.Fatalf("short chat did not use personal defaults: %+v, %v", choices, err)
+	}
+
+	project := domain.Project{ID: "defaults-project", OwnerID: domain.InitialUserID, MemberIDs: []string{bobID}}
+	if err := store.Save("project", project.ID, "", project); err != nil {
+		t.Fatal(err)
+	}
+	const create = `mutation{createAgent(projectId:"defaults-project",name:"Test"){id providerId}}`
+	const projectOptions = `{
+		modelDefaults(projectId:"defaults-project"){main{providerId} approver{providerId}}
+		conversationBootstrap(projectId:"defaults-project"){modelDefaults{main{providerId} approver{providerId}}}
+	}`
+	for _, item := range []struct {
+		viewer   *apiFixture
+		provider string
+	}{{bob, global.ProviderID}, {admin, private.ProviderID}} {
+		options := requireData(t, item.viewer.query(t, projectOptions, nil))
+		for _, value := range []any{options["modelDefaults"], options["conversationBootstrap"].(map[string]any)["modelDefaults"]} {
+			defaults := value.(map[string]any)
+			for _, role := range []string{"main", "approver"} {
+				if defaults[role].(map[string]any)["providerId"] != item.provider {
+					t.Fatal("incorrect projected project default", defaults)
+				}
+			}
+		}
+		data := requireData(t, item.viewer.query(t, create, nil))["createAgent"].(map[string]any)
+		if data["providerId"] != item.provider {
+			t.Fatal("incorrect project default", data)
+		}
+	}
+	if err := store.Remove("model", private.ProviderID+":"+private.ModelID); err != nil {
+		t.Fatal(err)
+	}
+	if defaults, err := admin.engine.EffectiveModelDefaults(agent.ChatModels, domain.InitialUserID); err != nil || defaults != globalDefaults {
+		t.Fatalf("removed personal model did not fall back: %+v, %v", defaults, err)
+	}
+}
+
 func TestScopedModelSettings(t *testing.T) {
 	admin, bob, _ := settingsAccounts(t)
 	store := admin.engine.Store

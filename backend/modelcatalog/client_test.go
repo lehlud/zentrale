@@ -10,6 +10,25 @@ import (
 	"github.com/lehlud/zentrale/domain"
 )
 
+func TestCommandCodeCatalogChoosesSupportedInferenceEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/inference/v1/models" || r.Header.Get("Authorization") != "Bearer key" {
+			t.Error("incorrect MOAT catalog request", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"claude-example","context_length":1000000,"supported_endpoints":["/messages"]},
+			{"id":"deepseek/example","supported_endpoints":["/chat/completions","/messages","/responses"]},
+			{"id":"decision-only","supported_endpoints":["/systemone"]}
+		]}`))
+	}))
+	defer server.Close()
+
+	models, err := New().List(t.Context(), domain.Provider{ID: "moat", Kind: "commandcode", BaseURL: server.URL + "/inference/v1", Credential: "key"})
+	if err != nil || len(models) != 2 || models[0].InferenceEndpoint != "/messages" || models[0].ContextWindow != 1000000 || models[1].InferenceEndpoint != "/chat/completions" {
+		t.Fatalf("unexpected MOAT catalog: %+v, %v", models, err)
+	}
+}
+
 func TestFeatherlessCatalogIncludesModelsBeyondTheFirstPage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/models" || request.URL.Query().Get("per_page") != "1000" ||

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, error) {
@@ -68,7 +69,19 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 	}
 
 	applyReasoning(body, request, "chat")
-	data, err := client.post(ctx, request.Config, "/chat/completions", body, request.stream())
+	var hints map[string]any
+	if reusablePrompt(request) {
+		switch request.Config.Kind {
+		case "mistral":
+			hints = map[string]any{"prompt_cache_key": request.CacheKey}
+		case "openrouter":
+			hints = map[string]any{"session_id": request.CacheKey}
+			if strings.HasPrefix(strings.TrimPrefix(request.Model.ID, "~"), "anthropic/") {
+				hints["cache_control"] = ephemeralCache()
+			}
+		}
+	}
+	data, err := client.postWithCacheHints(ctx, request, "/chat/completions", body, hints)
 	if err != nil {
 		return Result{}, err
 	}
@@ -101,8 +114,12 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 	result.UsageKnown = usage["prompt_tokens"] != nil && usage["completion_tokens"] != nil
 	result.InputTokens = asInt(usage["prompt_tokens"])
 	result.OutputTokens = asInt(usage["completion_tokens"])
-	result.CachedTokens = asInt(asObject(usage["prompt_tokens_details"])["cached_tokens"])
-	result.CacheReadKnown = asObject(usage["prompt_tokens_details"])["cached_tokens"] != nil
+	details := asObject(usage["prompt_tokens_details"])
+	result.CachedTokens = asInt(details["cached_tokens"])
+	result.CacheReadKnown = details["cached_tokens"] != nil
+	result.CacheWriteTokens = asInt(details["cache_write_tokens"])
+	result.CacheWriteKnown = details["cache_write_tokens"] != nil
+	result.CacheWriteLongTokens = asInt(asObject(details["cache_write_tokens_details"])["ttl_12h_tokens"])
 
 	if cost, ok := usage["cost"].(float64); ok {
 		result.Cost = &cost

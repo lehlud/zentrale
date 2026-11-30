@@ -138,8 +138,18 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 
 	queries["modelDefaults"] = &graphql.Field{
 		Type: builder.output(reflect.TypeFor[domain.ModelDefaults]()),
+		Args: graphql.FieldConfigArgument{"projectId": {Type: graphql.String}},
 		Resolve: authenticated(func(params graphql.ResolveParams) (any, error) {
-			defaults, err := server.Engine.EffectiveModelDefaults(agent.ProjectModels, state(params.Context).user.ID)
+			user := state(params.Context).user
+			if id, _ := params.Args["projectId"].(string); id != "" {
+				var project domain.Project
+				if err := server.Store.LoadFields("project", id, &project, []string{"ownerId", "memberIds"}); err != nil || !canSeeProject(user, project) {
+					return nil, errProjectUnavailable
+				}
+				defaults, err := server.Engine.EffectiveProjectModelDefaults(project.Owner(), user.ID)
+				return mapOf(defaults), err
+			}
+			defaults, err := server.Engine.EffectiveModelDefaults(agent.ProjectModels, user.ID)
 			return mapOf(defaults), err
 		}),
 	}
@@ -217,6 +227,7 @@ func (builder *schemaBuilder) providerQueries() graphql.Fields {
 				{"openai", "OpenAI"},
 				{"anthropic", "Anthropic"},
 				{"openrouter", "OpenRouter"},
+				{"commandcode", "Command Code MOAT"},
 				{"featherless", "Featherless"},
 				{"modal", "Modal"},
 				{"replicate", "Replicate"},

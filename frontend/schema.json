@@ -3415,6 +3415,18 @@
             }
           },
           {
+            "name": "inferenceEndpoint",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
             "name": "inputPrice",
             "type": {
               "kind": "NON_NULL",

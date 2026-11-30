@@ -36,7 +36,7 @@ func (builder *schemaBuilder) conversationBootstrapField(queries graphql.Fields)
 			}
 			// Keep the child ResolveInfo: recentMessages must see the requested
 			// attachment/activity/diff fields, including aliases and fragments.
-			params.Args = map[string]any{"agentId": id, "beforeId": ""}
+			params.Args = map[string]any{"agentId": id, "beforeId": "", "projectId": params.Source.(map[string]any)["projectId"]}
 			return root.Resolve(params)
 		}}
 	}
@@ -130,7 +130,7 @@ func (builder *schemaBuilder) conversationBootstrapField(queries graphql.Fields)
 			}
 			name, _ := machine["name"].(string)
 			mode, _ := machine["sandbox"].(string)
-			return map[string]any{"project": projectRow, "agents": rows, "agent": selected,
+			return map[string]any{"project": projectRow, "projectId": projectID, "agents": rows, "agent": selected,
 				"agentId": id, "machineName": name, "sandboxMode": mode, "sandboxStatus": sandboxStatus}, nil
 		}),
 	}

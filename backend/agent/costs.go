@@ -123,14 +123,19 @@ func inferenceUsage(agentRecord domain.Agent, configuration inferenceConfig, res
 
 	inputCost := float64(inputTokens-cachedTokens) * configuration.Model.InputPrice
 
-	if configuration.Provider.Kind == "openai" {
+	switch configuration.Provider.Kind {
+	case "openai":
 		// Responses uses the default 30m write price (1.25x), or 2.5x for
 		// explicitly reported 12h writes. InputTokens already includes writes.
 		inputCost += (float64(writeTokens)*0.25 + float64(longWriteTokens)*1.25) * configuration.Model.InputPrice
-	} else if writeTokens > 0 {
-		// Other providers have their own write pricing. Retain the counts but
-		// do not present the ordinary-input approximation as a known cost.
-		usage.CostKnown = false
+	case "anthropic":
+		// Anthropic writes cost 1.25x for five minutes and 2x for one hour.
+		inputCost += (float64(writeTokens)*0.25 + float64(longWriteTokens)*0.75) * configuration.Model.InputPrice
+	default:
+		if writeTokens > 0 {
+			// Routed providers may apply model- or account-specific write rates.
+			usage.CostKnown = false
+		}
 	}
 
 	cacheCost := float64(cachedTokens) * configuration.Model.CachedPrice

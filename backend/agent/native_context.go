@@ -26,14 +26,18 @@ func nativeContextOwner(configuration inferenceConfig) string {
 		account = provider.OAuth.AccountID
 	}
 
-	digest := sha256.Sum256([]byte(JSON([]string{
+	identity := []string{
 		provider.ID,
 		provider.Kind,
 		provider.BaseURL,
 		provider.AuthMode,
 		account,
 		configuration.Model.ID,
-	})))
+	}
+	if configuration.Model.InferenceEndpoint != "" {
+		identity = append(identity, configuration.Model.InferenceEndpoint)
+	}
+	digest := sha256.Sum256([]byte(JSON(identity)))
 
 	return hex.EncodeToString(digest[:])
 }

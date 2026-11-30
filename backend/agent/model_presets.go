@@ -129,7 +129,12 @@ func (engine *Engine) SavePersonalModelDefaults(scope, userID string, defaults d
 	if err != nil {
 		return err
 	}
-	if err := validatePresetDefaults(policy, defaults); err != nil {
+	defaults.Main, err = engine.personalModelDefault(policy, userID, defaults.Main, "main", true)
+	if err != nil {
+		return err
+	}
+	defaults.Approver, err = engine.personalModelDefault(policy, userID, defaults.Approver, "approver", true)
+	if err != nil {
 		return err
 	}
 	if err := engine.Store.SetSetting(personalModelKey(scope, userID), JSON(defaults)); err != nil {
@@ -140,8 +145,16 @@ func (engine *Engine) SavePersonalModelDefaults(scope, userID string, defaults d
 }
 
 func (engine *Engine) EffectiveModelDefaults(scope, userID string) (domain.ModelDefaults, error) {
+	return engine.effectiveModelDefaults(scope, userID, true)
+}
+
+func (engine *Engine) EffectiveProjectModelDefaults(ownerID, userID string) (domain.ModelDefaults, error) {
+	return engine.effectiveModelDefaults(ProjectModels, ownerID, ownerID == userID)
+}
+
+func (engine *Engine) effectiveModelDefaults(scope, userID string, allowPrivate bool) (domain.ModelDefaults, error) {
 	policy, err := engine.ModelPresetPolicy(scope)
-	if err != nil || !policy.Configured || userID == "" {
+	if err != nil || userID == "" {
 		return policy.Defaults, err
 	}
 	owner, err := engine.Store.UserAccount(userID)
@@ -152,20 +165,36 @@ func (engine *Engine) EffectiveModelDefaults(scope, userID string) (domain.Model
 	if err != nil {
 		return policy.Defaults, err
 	}
-	usable := func(choice domain.ModelChoice) bool {
-		if !slices.Contains(policy.Presets, choice) {
-			return false
-		}
-		_, err := engine.validateModelChoice(choice)
-		return err == nil
+	if choice, err := engine.personalModelDefault(policy, userID, personal.Main, "main", allowPrivate); err == nil && choice.ModelID != "" {
+		policy.Defaults.Main = choice
 	}
-	if usable(personal.Main) {
-		policy.Defaults.Main = personal.Main
-	}
-	if usable(personal.Approver) {
-		policy.Defaults.Approver = personal.Approver
+	if choice, err := engine.personalModelDefault(policy, userID, personal.Approver, "approver", allowPrivate); err == nil && choice.ModelID != "" {
+		policy.Defaults.Approver = choice
 	}
 	return policy.Defaults, nil
+}
+
+func (engine *Engine) personalModelDefault(policy ModelPresetPolicy, userID string, choice domain.ModelChoice, role string, allowPrivate bool) (domain.ModelChoice, error) {
+	if choice == (domain.ModelChoice{}) {
+		return choice, nil
+	}
+	owner, err := engine.providerOwner(choice.ProviderID)
+	if err != nil {
+		return choice, err
+	}
+	if owner != "" && (!allowPrivate || owner != userID) {
+		return choice, errors.New("model provider is not available for this personal default")
+	}
+	if _, err := engine.validateModelChoice(choice); err != nil {
+		return choice, err
+	}
+	if owner != "" {
+		return engine.normalizeReasoning(choice, role)
+	}
+	if !slices.Contains(policy.Presets, choice) && (policy.Configured || choice != policy.Defaults.Main && choice != policy.Defaults.Approver) {
+		return choice, errors.New("a default must be one of the released model presets")
+	}
+	return choice, nil
 }
 
 func (engine *Engine) requireModelPreset(scope string, choice domain.ModelChoice) error {
@@ -180,6 +209,20 @@ func (engine *Engine) requireModelPreset(scope string, choice domain.ModelChoice
 }
 
 func (engine *Engine) resolveScopedChoice(scope, userID string, choice domain.ModelChoice, role string) (domain.ModelChoice, error) {
+	return engine.resolveScopedChoiceWithDefaults(scope, userID, choice, role, true)
+}
+
+func (engine *Engine) resolveScopedChoiceWithDefaults(scope, userID string, choice domain.ModelChoice, role string, allowPrivateDefault bool) (domain.ModelChoice, error) {
+	if choice == (domain.ModelChoice{}) {
+		defaults, err := engine.effectiveModelDefaults(scope, userID, allowPrivateDefault)
+		if err != nil {
+			return choice, err
+		}
+		choice = defaults.Main
+		if role == "approver" {
+			choice = defaults.Approver
+		}
+	}
 	if choice.ProviderID != "" {
 		owner, err := engine.providerOwner(choice.ProviderID)
 		if err != nil {
@@ -203,17 +246,7 @@ func (engine *Engine) resolveScopedChoice(scope, userID string, choice domain.Mo
 		return engine.resolveChoice(choice, role)
 	}
 	if choice == (domain.ModelChoice{}) {
-		defaults, err := engine.EffectiveModelDefaults(scope, userID)
-		if err != nil {
-			return choice, err
-		}
-		choice = defaults.Main
-		if role == "approver" {
-			choice = defaults.Approver
-		}
-		if choice == (domain.ModelChoice{}) {
-			return choice, errors.New("an administrator must set a default model for this type of conversation")
-		}
+		return choice, errors.New("an administrator must set a default model for this type of conversation")
 	}
 	if _, err := engine.validateModelChoice(choice); err != nil {
 		return choice, err

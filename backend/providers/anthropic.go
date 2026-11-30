@@ -41,19 +41,13 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 		})
 	}
 
-	body := map[string]any{
-		"model":      request.Model.ID,
-		"max_tokens": 8192,
-		"system": []any{
-			map[string]any{
-				"type": "text",
-				"text": request.System,
-				"cache_control": map[string]any{
-					"type": "ephemeral",
-				},
-			},
-		},
-		"messages": messages,
+	body := map[string]any{"model": request.Model.ID, "max_tokens": 8192, "messages": messages}
+	if request.System != "" {
+		system := map[string]any{"type": "text", "text": request.System}
+		if request.Config.PromptCacheMode != "off" {
+			system["cache_control"] = ephemeralCache()
+		}
+		body["system"] = []any{system}
 	}
 	if request.MaxOutputTokens > 0 {
 		body["max_tokens"] = request.MaxOutputTokens
@@ -68,7 +62,11 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 	}
 
 	applyReasoning(body, request, "anthropic")
-	data, err := client.post(ctx, request.Config, "/messages", body, request.stream())
+	var hints map[string]any
+	if reusablePrompt(request) && len(messages) > 0 {
+		hints = map[string]any{"cache_control": ephemeralCache()}
+	}
+	data, err := client.postWithCacheHints(ctx, request, "/messages", body, hints)
 	if err != nil {
 		return Result{}, err
 	}
@@ -100,6 +98,7 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 	result.CacheReadKnown = usage["cache_read_input_tokens"] != nil
 	result.CacheWriteTokens = asInt(usage["cache_creation_input_tokens"])
 	result.CacheWriteKnown = usage["cache_creation_input_tokens"] != nil
+	result.CacheWriteLongTokens = asInt(asObject(usage["cache_creation"])["ephemeral_1h_input_tokens"])
 	result.InputTokens = asInt(usage["input_tokens"]) + result.CachedTokens + result.CacheWriteTokens
 	result.OutputTokens = asInt(usage["output_tokens"])
 

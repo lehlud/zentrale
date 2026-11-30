@@ -1,9 +1,13 @@
 package providers
 
 import (
-	"github.com/lehlud/zentrale/domain"
+	"regexp"
 	"strings"
+
+	"github.com/lehlud/zentrale/domain"
 )
+
+var adaptiveClaude = regexp.MustCompile(`(?:^|/)claude-(?:(?:opus|sonnet)-4[.-][678]|(?:opus|sonnet|haiku|fable|mythos)-5)(?:[.-]|$)`)
 
 // applyReasoning runs after building a request and before either streaming or
 // non-streaming transport, so effort survives tool loops and context reviews.
@@ -25,8 +29,7 @@ func applyReasoning(body map[string]any, request Request, protocol string) {
 			body["reasoning_effort"] = level
 		}
 	case "anthropic":
-		id := request.Model.ID
-		if strings.Contains(id, "4-6") || strings.Contains(id, "4.6") {
+		if adaptiveClaude.MatchString(request.Model.ID) {
 			body["thinking"] = map[string]any{"type": "adaptive"}
 			body["output_config"] = map[string]any{"effort": level}
 		} else {

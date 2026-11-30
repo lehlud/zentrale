@@ -183,10 +183,11 @@ type OAuthTokens struct {
 }
 
 type LanguageModel struct {
-	ReasoningLevels []string `json:"reasoningLevels"`
-	ID              string   `json:"id"`
-	ProviderID      string   `json:"providerId"`
-	Name            string   `json:"name"`
+	ReasoningLevels   []string `json:"reasoningLevels"`
+	ID                string   `json:"id"`
+	ProviderID        string   `json:"providerId"`
+	Name              string   `json:"name"`
+	InferenceEndpoint string   `json:"inferenceEndpoint,omitempty"`
 
 	ContextWindow int `json:"contextWindow"`
 

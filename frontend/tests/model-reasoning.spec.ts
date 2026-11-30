@@ -11,6 +11,99 @@ import {
 import { installPushFixture } from "./fixtures/push-fixture";
 import { bootstrapData, isTranscriptQuery } from "./fixtures/bootstrap-data";
 
+test("personal standards can use a private model without global releases", async ({
+  page,
+}) => {
+  const empty = { providerId: "", modelId: "", reasoningLevel: "" };
+  const model = {
+    ...catalogModels[0],
+    id: "moat-model",
+    name: "MOAT model",
+    providerId: "moat-account",
+    reasoningLevels: ["low", "medium", "high"],
+  };
+  let defaults = { main: empty, approver: empty };
+  const resolve = (query: string, variables: Record<string, any> = {}) => {
+    if (query.includes("status{")) return { status: adminStatus };
+    if (query.includes("modelPresetPolicy(")) {
+      expect(variables.personal).toBe(true);
+      return {
+        modelPresetPolicy: {
+          configured: false,
+          presets: [],
+          defaults: { main: empty, approver: empty },
+        },
+        personalModelDefaults:
+          variables.scope === "chat"
+            ? defaults
+            : { main: empty, approver: empty },
+        modelProviders: [
+          { id: model.providerId, name: "Command Code MOAT", personal: true },
+        ],
+      };
+    }
+    if (
+      query.includes("models(providerId:") ||
+      query.includes("model(providerId:")
+    ) {
+      expect(variables.providerId).toBe(model.providerId);
+      return { models: [model], model };
+    }
+    if (query.includes("setPersonalModelDefaults(")) {
+      expect(variables.scope).toBe("chat");
+      defaults = variables.defaults;
+      return { setPersonalModelDefaults: true };
+    }
+    return config;
+  };
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  const push = await installPushFixture(page, resolve);
+  await page.route("**/graphql", async (route) => {
+    const { query, variables } = route.request().postDataJSON();
+    await route.fulfill({ json: { data: resolve(query, variables) } });
+    if (query.includes("setPersonalModelDefaults(")) await push.push();
+  });
+
+  await page.goto("/#/settings");
+  const chatSettings = page
+    .getByRole("heading", { name: "Unterhaltungen", exact: true })
+    .locator("..");
+  const select = chatSettings.getByRole("button", {
+    name: "Persönliches Modell",
+  });
+  const roles = [
+    { label: "Standardmodell", shown: "high", choose: "low" },
+    { label: "Auto-Approver", shown: "medium", choose: "high" },
+  ];
+  for (const [index, role] of roles.entries()) {
+    await select.nth(index).click();
+    const chooser = page.getByRole("dialog", { name: role.label, exact: true });
+    await chooser.getByRole("option", { name: /MOAT model/ }).click();
+    const thinking = chooser.getByRole("button", { name: /Denkintensität/ });
+    await expect(thinking).toContainText(role.shown);
+    await thinking.click();
+    await page.getByRole("option", { name: role.choose, exact: true }).click();
+    await chooser.getByRole("button", { name: "Auswahl übernehmen" }).click();
+  }
+  await chatSettings
+    .getByRole("button", { name: "Speichern", exact: true })
+    .click();
+  await expect
+    .poll(() => defaults)
+    .toEqual({
+      main: {
+        providerId: model.providerId,
+        modelId: model.id,
+        reasoningLevel: "low",
+      },
+      approver: {
+        providerId: model.providerId,
+        modelId: model.id,
+        reasoningLevel: "high",
+      },
+    });
+});
+
 test("a shared project's private model is selectable alongside released presets", async ({
   page,
 }) => {
