@@ -17,6 +17,13 @@ import (
 	"github.com/lehlud/zentrale/remote"
 )
 
+var githubAPIHTTP = &http.Client{
+	Timeout: 40 * time.Second,
+	CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 //go:embed scripts/fetch.py
 var fetchScript string
 
@@ -61,6 +68,10 @@ func (engine *Engine) github(ctx context.Context, agentRecord domain.Agent, args
 		return nil, errors.New("authenticate GitHub in settings first")
 	}
 
+	return requestGitHub(ctx, githubAPIHTTP, githubLogHTTP, token, args)
+}
+
+func requestGitHub(ctx context.Context, apiClient, logClient *http.Client, token string, args map[string]any) (map[string]any, error) {
 	method := strings.ToUpper(stringArg(args, "method"))
 
 	switch method {
@@ -83,22 +94,32 @@ func (engine *Engine) github(ctx context.Context, agentRecord domain.Agent, args
 	if err != nil {
 		return nil, err
 	}
+	isLog := method == http.MethodGet && isGitHubJobLogPath(req.URL.EscapedPath())
+	var logOptions githubLogOptions
+	if isLog {
+		logOptions, err = parseGitHubLogOptions(args)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{
-		Timeout: 40 * time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-
-	response, err := client.Do(req)
+	response, err := apiClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
+
+	if isLog {
+		switch response.StatusCode {
+		case http.StatusFound:
+			return downloadGitHubLog(ctx, logClient, response.Header.Get("Location"), logOptions)
+		case http.StatusOK:
+			return readGitHubLog(response.Body, logOptions)
+		}
+	}
 
 	data, err := io.ReadAll(io.LimitReader(response.Body, 4*1024*1024+1))
 	if err != nil {

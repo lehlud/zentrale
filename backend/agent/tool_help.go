@@ -55,7 +55,7 @@ venv_cleanup {id}
 container {runtime,arguments:[string],timeout_ms}
 websearch {query,exact?:boolean}: ` + publicSearchQueryHelp + " " + publicSearchExactHelp + `
 webfetch {url,raw}
-github {method,path,body}
+github {method,path,body?,startLine?,lines?,search?,contextLines?} (authenticated GitHub API, requires network=true. GET job logs /repos/{owner}/{repo}/actions/jobs/{id}/logs or step logs /repos/{owner}/{repo}/actions/jobs/{id}/steps/{step}/logs. For logs, search is a case-sensitive literal starting at the 1-based startLine. Returns matching context or a page with nextLine.)
 clone_source {sourceId,timeout_ms}
 source_git {sourceId,arguments:[string],timeout_ms}
 machine_list {search?:string,limit?:1..100 (default 20),offset?:non-negative integer} (project-assigned machines including pool members; case-insensitive search across ID/name/host/properties, all whitespace-separated terms must match; sorted by ID; returns machines,total,offset,hasMore)
