@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,6 +23,52 @@ func socketFixtureRequest(address string) Request {
 
 func fixtureCompleted(id string) map[string]any {
 	return map[string]any{"type": "response.completed", "response": map[string]any{"id": id, "status": "completed", "output": []any{map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "done"}}}}, "usage": map[string]any{"input_tokens": 100, "output_tokens": 5, "input_tokens_details": map[string]any{"cached_tokens": 80}}}}
+}
+
+func TestResponsesSocketUsesHTTP1WithSharedHTTP2Transport(t *testing.T) {
+	var upgrades atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if r.ProtoMajor != 2 {
+				t.Errorf("HTTP request negotiated %s", r.Proto)
+			}
+			_ = json.NewEncoder(w).Encode(fixtureCompleted("http")["response"])
+			return
+		}
+		if r.ProtoMajor != 1 || r.TLS.NegotiatedProtocol != "http/1.1" {
+			t.Errorf("WebSocket request negotiated %s over %q", r.Proto, r.TLS.NegotiatedProtocol)
+		}
+		connection, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer connection.Close()
+		var body map[string]any
+		if err := connection.ReadJSON(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		upgrades.Add(1)
+		_ = connection.WriteJSON(fixtureCompleted("socket"))
+	}))
+	server.EnableHTTP2 = true
+	server.TLS = &tls.Config{NextProtos: []string{"h2", "http/1.1"}}
+	server.StartTLS()
+	defer server.Close()
+
+	client := New()
+	client.HTTP = server.Client()
+	request := socketFixtureRequest(server.URL)
+	for _, transport := range []string{"http", "websocket", "http"} {
+		request.Config.ResponsesTransport = transport
+		if result, err := client.Complete(t.Context(), request); err != nil || result.Text != "done" {
+			t.Fatalf("%s request: %+v, %v", transport, result, err)
+		}
+	}
+	if upgrades.Load() != 1 {
+		t.Fatal("WebSocket silently fell back to HTTP")
+	}
 }
 
 func TestResponsesSocketSendsOnlyExactContinuationAndResetsForSettings(t *testing.T) {

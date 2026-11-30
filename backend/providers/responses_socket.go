@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,9 +217,20 @@ func (client *HTTPClient) socketAttempt(ctx context.Context, request Request, bo
 		httpClient := client.httpForProvider(request.Config)
 		dialer := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 30 * time.Second, Jar: httpClient.Jar}
 		if transport, ok := httpClient.Transport.(*http.Transport); ok {
-			dialer.Proxy, dialer.NetDialContext, dialer.TLSClientConfig = transport.Proxy, transport.DialContext, transport.TLSClientConfig
-			dialer.NetDialTLSContext = transport.DialTLSContext
+			// A custom TLS dialer negotiates ALPN itself. Keep its policy on the
+			// HTTP path since Gorilla requires an HTTP/1.1 upgrade.
+			if transport.DialTLSContext != nil || transport.DialTLS != nil {
+				return nil, 0, 0, false, errSocketUnsupported
+			}
+			dialer.Proxy, dialer.NetDialContext = transport.Proxy, transport.DialContext
+			dialer.TLSClientConfig = transport.Clone().TLSClientConfig
 		}
+		if dialer.TLSClientConfig == nil {
+			dialer.TLSClientConfig = &tls.Config{}
+		}
+		// Never mutate the HTTP transport's ALPN list or negotiate h2 on its
+		// WebSocket connection. The cloned config retains trust roots and mTLS.
+		dialer.TLSClientConfig.NextProtos = []string{"http/1.1"}
 		var response *http.Response
 		connection, response, err = dialer.DialContext(ctx, handshake.URL.String(), handshake.Header)
 		if err != nil {
