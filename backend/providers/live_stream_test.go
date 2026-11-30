@@ -290,7 +290,7 @@ func TestVisibleRefusalsAndUnfinishedContentBlocks(t *testing.T) {
 			_, err := readProviderStream(
 				strings.NewReader(fixture.prefix+"data: {\"type\":\"message_stop\"}\n\n"),
 				streamRequest{
-					kind: "anthropic",
+					protocol: protocolMessages,
 				},
 			)
 			if err == nil {

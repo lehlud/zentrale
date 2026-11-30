@@ -11,7 +11,7 @@ var adaptiveClaude = regexp.MustCompile(`(?:^|/)claude-(?:(?:opus|sonnet)-4[.-][
 
 // applyReasoning runs after building a request and before either streaming or
 // non-streaming transport, so effort survives tool loops and context reviews.
-func applyReasoning(body map[string]any, request Request, protocol string) {
+func applyReasoning(body map[string]any, request Request, protocol inferenceProtocol) {
 	if request.ReasoningLevel == "" || request.ReasoningLevel == "default" {
 		return
 	}
@@ -20,15 +20,15 @@ func applyReasoning(body map[string]any, request Request, protocol string) {
 		return
 	}
 	switch protocol {
-	case "responses":
+	case protocolResponses:
 		body["reasoning"] = map[string]any{"effort": level}
-	case "chat":
+	case protocolChatCompletions:
 		if request.Config.Kind == "openrouter" {
 			body["reasoning"] = map[string]any{"effort": level}
 		} else {
 			body["reasoning_effort"] = level
 		}
-	case "anthropic":
+	case protocolMessages:
 		if adaptiveClaude.MatchString(request.Model.ID) {
 			body["thinking"] = map[string]any{"type": "adaptive"}
 			body["output_config"] = map[string]any{"effort": level}
@@ -36,7 +36,7 @@ func applyReasoning(body map[string]any, request Request, protocol string) {
 			budget := map[string]int{"minimal": 1024, "low": 1024, "medium": 4096, "high": 6144, "xhigh": 6144}[level]
 			body["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
 		}
-	case "gemini":
+	case protocolGenerateContent:
 		thinking := map[string]any{}
 		if strings.Contains(request.Model.ID, "gemini-3") {
 			thinking["thinkingLevel"] = level

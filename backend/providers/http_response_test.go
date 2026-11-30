@@ -29,7 +29,7 @@ func TestResponsesRecognizeEventStreamsWithoutReliableHeaders(t *testing.T) {
 					Body: io.NopCloser(strings.NewReader(body)),
 				}
 
-				result, err := decodeProviderResponse(response)
+				result, err := decodeProviderResponse(response, streamRequest{protocol: protocolResponses})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -61,7 +61,7 @@ func TestJSONResponsesAndHTTPFailuresRemainDistinct(t *testing.T) {
 			Body:       io.NopCloser(strings.NewReader(test.body)),
 		}
 
-		_, err := decodeProviderResponse(response)
+		_, err := decodeProviderResponse(response, streamRequest{protocol: protocolResponses})
 		if test.wantError == "" &&
 			err != nil ||
 			test.wantError != "" &&

@@ -14,13 +14,13 @@ func WithAttemptObserver(ctx context.Context, observer func(domain.InferenceAtte
 	return context.WithValue(ctx, attemptObserverKey{}, observer)
 }
 
-func observeAttempt(ctx context.Context, transport string, format usageFormat, started time.Time, sent, status int, result map[string]any, failure error) {
+func observeAttempt(ctx context.Context, transport string, protocol inferenceProtocol, started time.Time, sent, status int, result map[string]any, failure error) {
 	observer, _ := ctx.Value(attemptObserverKey{}).(func(domain.InferenceAttempt))
 	if observer == nil {
 		return
 	}
 	usage := Result{}
-	readUsage(&usage, result, format)
+	readUsage(&usage, result, protocol)
 	observer(domain.InferenceAttempt{
 		Transport: transport, DurationMillis: int(time.Since(started).Milliseconds()), SentBytes: sent,
 		Status: status, Outcome: attemptOutcome(failure), InputTokens: usage.InputTokens,

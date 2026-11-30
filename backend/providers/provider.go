@@ -81,6 +81,17 @@ type Client interface {
 	Complete(context.Context, Request) (Result, error)
 }
 
+// Providers can expose more than one inference protocol. The selected adapter
+// carries the protocol through the HTTP request, stream decoder and accounting.
+type inferenceProtocol uint8
+
+const (
+	protocolResponses inferenceProtocol = iota
+	protocolChatCompletions
+	protocolMessages
+	protocolGenerateContent
+)
+
 type HTTPClient struct {
 	HTTP             *http.Client
 	waitRetry        func(context.Context, time.Duration) error
@@ -219,7 +230,7 @@ func (client *HTTPClient) post(
 	configuration domain.Provider,
 	endpoint string,
 	body any,
-	callbacks ...streamRequest,
+	stream streamRequest,
 ) (map[string]any, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -238,8 +249,8 @@ func (client *HTTPClient) post(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	object, isObject := body.(map[string]any)
-	if (isObject && object["stream"] == true) || strings.HasSuffix(endpoint, "?alt=sse") {
+	object, _ := body.(map[string]any)
+	if object["stream"] == true || strings.HasSuffix(endpoint, "?alt=sse") {
 		req.Header.Set("Accept", "text/event-stream")
 	}
 
@@ -251,7 +262,6 @@ func (client *HTTPClient) post(
 
 	if configuration.Kind == "anthropic" {
 		req.Header.Set("x-api-key", credential)
-		req.Header.Set("anthropic-version", "2023-06-01")
 	} else if configuration.Kind == "gemini" {
 		if configuration.AuthMode == "oauth" && configuration.OAuth != nil {
 			req.Header.Set("Authorization", "Bearer "+credential)
@@ -261,6 +271,9 @@ func (client *HTTPClient) post(
 		}
 	} else if credential != "" {
 		req.Header.Set("Authorization", "Bearer "+credential)
+	}
+	if stream.protocol == protocolMessages {
+		req.Header.Set("anthropic-version", "2023-06-01")
 	}
 
 	if configuration.Kind == "featherless" {
@@ -278,18 +291,6 @@ func (client *HTTPClient) post(
 
 	req = bindResponsesRoute(req, configuration, object)
 	defer req.Body.Close()
-
-	stream := streamRequest{kind: configuration.Kind}
-	if configuration.Kind == "commandcode" && endpoint == "/messages" {
-		req.Header.Set("anthropic-version", "2023-06-01")
-		stream.kind = "anthropic"
-	}
-
-	if len(callbacks) > 0 {
-		stream.onText = callbacks[0].onText
-		stream.onRetry = callbacks[0].onRetry
-		stream.singleAttempt = callbacks[0].singleAttempt
-	}
 
 	result, failure := client.postWithRetry(client.httpForProvider(configuration), req, stream)
 

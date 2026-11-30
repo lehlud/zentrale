@@ -48,7 +48,7 @@ func TestTerminalResponseErrorsRetainOnlyDiagnosticFields(t *testing.T) {
 		},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			result, err := readResponseStream(strings.NewReader("data: " + fixture.event + "\n\n"))
+			result, err := readProviderStream(strings.NewReader("data: "+fixture.event+"\n\n"), streamRequest{protocol: protocolResponses})
 			var failure *ResponseError
 			if result != nil || !errors.As(err, &failure) {
 				t.Fatal(result, err)

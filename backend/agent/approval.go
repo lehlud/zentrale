@@ -10,8 +10,6 @@ import (
 	"github.com/lehlud/zentrale/providers"
 )
 
-const maximumInspectionTurns = 20
-
 // Queueing and active review each have a deadline. A waiting action should
 // still have time to reach a decision once it holds the family's review gate.
 const approvalTimeout = 2 * time.Minute
@@ -67,11 +65,11 @@ func (engine *Engine) approve(
 	queue, stopWaiting := context.WithTimeout(ctx, approvalTimeout)
 	defer stopWaiting()
 	phaseContext := queue
-	phase := "review queue"
+	review := reviewInference{phase: "review queue"}
 	defer func() {
 		if err != nil && errors.Is(phaseContext.Err(), context.DeadlineExceeded) {
 			blanket = false
-			err = fmt.Errorf("auto-approval timed out during %s; action not authorized: %w", phase, phaseContext.Err())
+			err = fmt.Errorf("auto-approval timed out during %s; action not authorized: %w", review.phase, phaseContext.Err())
 		}
 	}()
 	approver, err := engine.familyApprover(agentRecord)
@@ -87,9 +85,8 @@ func (engine *Engine) approve(
 	ctx, cancel := context.WithTimeout(ctx, approvalTimeout)
 	phaseContext = ctx
 	defer cancel()
-	var inference reviewInference
-	defer inference.close()
-	phase = "review preparation"
+	defer review.finish(engine)
+	review.phase = "review preparation"
 	scope := instructionScopeID(agentRecord)
 	revision := engine.instructionRevision(scope)
 
@@ -98,96 +95,18 @@ func (engine *Engine) approve(
 		return false, err
 	}
 
-	if err := engine.appendMessage(approver.ID, "event", JSON(reviewContext), "", "", ""); err != nil {
+	decision, _, err := review.run(ctx, engine, agentRecord, approver.ID, actionReview, reviewContext)
+	if err != nil {
 		return false, err
 	}
-
-	if err := engine.beginAgentRun(approver.ID); err != nil {
+	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	defer engine.finishAgent(approver.ID, nil)
-
-	for inspections := 0; inspections < maximumInspectionTurns; {
-		phase = "review preparation"
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
-			return false, err
-		}
-		roundContext, configuration, err := inference.prepare(ctx, engine, approver)
-		if err != nil {
-			return false, err
-		}
-
-		system := approverInstructions
-		tools := []providers.Tool{inspectTool()}
-		approver, messages, err := engine.prepareContext(roundContext, approver, configuration, false, estimatedPromptTokens(system, tools))
-		if errors.Is(err, errConversationModelChanged) {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-
-		var outputSchema map[string]any
-		if configuration.Provider.Kind == "openai" && configuration.Model.ID == "codex-auto-review" {
-			// Codex supplies a final-output schema on an ordinary reviewer turn.
-			// Use Zentrale's existing decision contract, never translate a risk score
-			// or another agent's recommendation into permission.
-			outputSchema = map[string]any{"type": "object", "additionalProperties": false,
-				"properties": map[string]any{"allowed": map[string]any{"type": "boolean"},
-					"reason": map[string]any{"type": "string"}, "blanket": map[string]any{"type": "boolean"}},
-				"required": []string{"allowed", "reason", "blanket"}}
-		}
-		phase = "review model"
-		result, err := engine.completeModel(roundContext, approver.ID, "approval", providers.Request{
-			Config:         configuration.Provider,
-			ReasoningLevel: configuration.ReasoningLevel,
-			Model:          configuration.Model,
-			System:         system,
-			Messages:       messages,
-			Tools:          tools,
-			CacheKey:       approver.ID,
-			OutputSchema:   outputSchema,
-		})
-		if errors.Is(err, errConversationModelChanged) {
-			continue
-		}
-		if err != nil {
-			return false, err
-		}
-
-		if err := engine.recordUsage(approver, configuration, result, messages, estimatedPromptTokens(system, tools)); err != nil {
-			return false, err
-		}
-
-		if err := engine.appendMessage(approver.ID, "assistant", result.Text, result.Wire, "", ""); err != nil {
-			return false, err
-		}
-
-		if len(result.Calls) == 0 {
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			if engine.instructionRevision(scope) != revision {
-				return false, errors.New("user instructions changed during review; request approval again")
-			}
-
-			return engine.recordApproval(agentRecord, request, parseApprovalDecision(result.Text))
-		}
-
-		phase = "review inspection"
-		if err := engine.inspectForApprover(ctx, agentRecord, approver, result.Calls); err != nil {
-			return false, err
-		}
-		inspections++
+	if engine.instructionRevision(scope) != revision {
+		return false, errors.New("user instructions changed during review; request approval again")
 	}
 
-	return false, errors.New("auto-approver inspection limit reached; action denied")
+	return engine.recordApproval(agentRecord, request, parseApprovalDecision(decision))
 }
 
 func (engine *Engine) approvalContext(agentRecord domain.Agent, request interaction) (map[string]any, error) {

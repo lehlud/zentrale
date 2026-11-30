@@ -25,7 +25,7 @@ func (client *HTTPClient) Compact(ctx context.Context, request Request) (Result,
 		"model":        request.Model.ID,
 		"instructions": request.System,
 		"input":        responsesInput(request.Messages),
-	})
+	}, streamRequest{protocol: protocolResponses})
 	if err != nil {
 		if IsCyberPolicyError(err) {
 			return Result{}, err
@@ -62,7 +62,7 @@ func (client *HTTPClient) Compact(ctx context.Context, request Request) (Result,
 	}
 
 	result := Result{Wire: encodeWire(output)}
-	readUsage(&result, data, usageResponses)
+	readUsage(&result, data, protocolResponses)
 
 	return result, nil
 }

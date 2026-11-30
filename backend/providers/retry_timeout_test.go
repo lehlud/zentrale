@@ -51,7 +51,7 @@ func TestProviderRetriesAttemptTimeoutsButNotCallerCancellation(t *testing.T) {
 				}
 				return response, nil
 			})
-			result, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+			result, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 			if err != nil || result["ok"] != true || attempts != 3 || len(waits) != 2 || waits[1] <= waits[0] {
 				t.Fatal(result, err, attempts, waits)
 			}
@@ -65,7 +65,7 @@ func TestProviderRetriesAttemptTimeoutsButNotCallerCancellation(t *testing.T) {
 		cancel()
 		return nil, context.DeadlineExceeded
 	})
-	_, err := client.post(ctx, domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+	_, err := client.post(ctx, domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}

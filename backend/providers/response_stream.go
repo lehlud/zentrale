@@ -9,14 +9,14 @@ import (
 )
 
 type streamRequest struct {
-	kind          string
+	protocol      inferenceProtocol
 	onText        func(string)
 	onRetry       func(Retry)
 	singleAttempt bool
 }
 
-func (request Request) stream() streamRequest {
-	return streamRequest{onText: request.OnText, onRetry: request.OnRetry, singleAttempt: request.SingleAttempt}
+func (request Request) stream(protocol inferenceProtocol) streamRequest {
+	return streamRequest{protocol: protocol, onText: request.OnText, onRetry: request.OnRetry, singleAttempt: request.SingleAttempt}
 }
 
 var errStreamInterrupted = errors.New("provider stream ended before completion")
@@ -32,21 +32,17 @@ type streamAccumulator interface {
 	result() (map[string]any, error)
 }
 
-func readResponseStream(body io.Reader) (map[string]any, error) {
-	return readProviderStream(body, streamRequest{kind: "openai"})
-}
-
 // SSE framing is shared; each protocol assembles its original final envelope.
 // Tool replay, signatures and usage accounting use the completed envelope.
 func readProviderStream(body io.Reader, request streamRequest) (map[string]any, error) {
 	var accumulator streamAccumulator
 
-	switch request.kind {
-	case "openai":
+	switch request.protocol {
+	case protocolResponses:
 		accumulator = &responsesStream{request: request}
-	case "anthropic":
+	case protocolMessages:
 		accumulator = newAnthropicStream(request)
-	case "gemini":
+	case protocolGenerateContent:
 		accumulator = &geminiStream{request: request}
 	default:
 		accumulator = newChatStream(request)

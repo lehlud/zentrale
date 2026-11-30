@@ -81,7 +81,7 @@ func providerHTTPFailure(response *http.Response) *HTTPError {
 	return failure
 }
 
-func decodeProviderResponse(response *http.Response, streaming ...streamRequest) (map[string]any, error) {
+func decodeProviderResponse(response *http.Response, stream streamRequest) (map[string]any, error) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, providerHTTPFailure(response)
 	}
@@ -91,12 +91,6 @@ func decodeProviderResponse(response *http.Response, streaming ...streamRequest)
 	// Some account endpoints and gateways return SSE with a missing or incorrect
 	// Content-Type. Recognize the framing before attempting to decode plain JSON.
 	if strings.EqualFold(mediaType, "text/event-stream") || hasEventStreamPrefix(body) {
-		stream := streamRequest{kind: "openai"}
-
-		if len(streaming) > 0 {
-			stream = streaming[0]
-		}
-
 		return readProviderStream(body, stream)
 	}
 

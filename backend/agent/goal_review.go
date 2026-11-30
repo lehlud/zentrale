@@ -9,7 +9,6 @@ import (
 
 	"github.com/lehlud/zentrale/datastore"
 	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
 )
 
 // This marker also distinguishes completion audits from action permissions in
@@ -204,103 +203,21 @@ func (engine *Engine) reviewGoal(
 		return goalDecision{}, "", err
 	}
 	defer release()
-	var inference reviewInference
-	defer inference.close()
 
 	reviewContext, err := engine.goalReviewContext(record, goal, candidate)
 	if err != nil {
 		return goalDecision{}, "", err
 	}
 
-	event := domain.Message{
-		ID:        NewID(),
-		AgentID:   approver.ID,
-		Role:      "event",
-		Content:   JSON(reviewContext),
-		CreatedAt: time.Now().UTC(),
-	}
-	if err := engine.persistMessage(event, nil, nil); err != nil {
-		return goalDecision{}, "", err
+	var review reviewInference
+	defer review.finish(engine)
+	text, eventID, err := review.run(ctx, engine, record, approver.ID, goalReview, reviewContext)
+	if err != nil {
+		return goalDecision{}, eventID, err
 	}
 
-	if err := engine.beginAgentRun(approver.ID); err != nil {
-		return goalDecision{}, "", err
-	}
-	defer engine.finishAgent(approver.ID, nil)
-
-	engine.setRunState(record.ID, "goal_review", nil)
-
-	for inspections := 0; inspections < maximumInspectionTurns; {
-		if err := ctx.Err(); err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		if err := engine.Store.Load("agent", approver.ID, &approver); err != nil {
-			return goalDecision{}, event.ID, err
-		}
-		roundContext, configuration, err := inference.prepare(ctx, engine, approver)
-		if err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		tools := []providers.Tool{inspectTool()}
-		_, messages, err := engine.prepareContext(
-			roundContext,
-			approver,
-			configuration,
-			false,
-			estimatedPromptTokens(goalReviewInstructions, tools),
-		)
-		if errors.Is(err, errConversationModelChanged) {
-			continue
-		}
-		if err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		result, err := engine.completeModel(roundContext, approver.ID, "goal_review", providers.Request{
-			Config:         configuration.Provider,
-			Model:          configuration.Model,
-			ReasoningLevel: configuration.ReasoningLevel,
-			System:         goalReviewInstructions,
-
-			Messages: messages,
-			Tools:    tools,
-			CacheKey: approver.ID,
-		})
-		if errors.Is(err, errConversationModelChanged) {
-			continue
-		}
-		if err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		if err := engine.recordUsage(
-			approver,
-			configuration,
-			result,
-			messages,
-			estimatedPromptTokens(goalReviewInstructions, tools),
-		); err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		if err := engine.appendMessage(approver.ID, "assistant", result.Text, result.Wire, "", ""); err != nil {
-			return goalDecision{}, event.ID, err
-		}
-
-		if len(result.Calls) == 0 {
-			decision, err := parseGoalDecision(result.Text)
-			return decision, event.ID, err
-		}
-
-		if err := engine.inspectForApprover(ctx, record, approver, result.Calls); err != nil {
-			return goalDecision{}, event.ID, err
-		}
-		inspections++
-	}
-
-	return goalDecision{}, event.ID, errors.New("goal completion audit inspection limit reached")
+	decision, err := parseGoalDecision(text)
+	return decision, eventID, err
 }
 
 func (engine *Engine) checkGoalCompletion(

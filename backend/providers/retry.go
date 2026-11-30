@@ -26,14 +26,10 @@ type Retry struct {
 // Only inference is repeated. Partial responses are display-only and tools are
 // dispatched after Complete returns a completed response. A retry can still be
 // billable at the provider; incomplete attempts never enter conversation replay.
-func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.Request, streaming ...streamRequest) (map[string]any, error) {
+func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.Request, stream streamRequest) (map[string]any, error) {
 	var totalWait time.Duration
 	attempts := providerAttempts
-	format := usageResponses
-	if len(streaming) > 0 {
-		format = streaming[0].usageFormat()
-	}
-	if len(streaming) > 0 && streaming[0].singleAttempt {
+	if stream.singleAttempt {
 		attempts = 1
 		direct := *httpClient
 		direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -58,17 +54,13 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 		response, err := httpClient.Do(request)
 		received := time.Now()
 		published := false
-		attemptStreams := append([]streamRequest(nil), streaming...)
-		for index := range attemptStreams {
-			onText := attemptStreams[index].onText
-			if onText == nil {
-				continue
-			}
-			attemptStreams[index].onText = func(text string) {
+		attemptStream := stream
+		if stream.onText != nil {
+			attemptStream.onText = func(text string) {
 				if text != "" {
 					published = true
 				}
-				onText(text)
+				stream.onText(text)
 			}
 		}
 		var result map[string]any
@@ -79,7 +71,7 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 			captureResponsesRoute(request, response)
 			activity.touch()
 			response.Body = &activeProviderBody{ReadCloser: response.Body, activity: activity}
-			result, failure = decodeProviderResponse(response, attemptStreams...)
+			result, failure = decodeProviderResponse(response, attemptStream)
 
 			if failure == nil && (result["error"] != nil || result["status"] == "failed" || result["status"] == "incomplete") {
 				failure = responseFailure(result)
@@ -102,7 +94,7 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 		} else if idle {
 			observedFailure = errProviderIdle
 		}
-		observeAttempt(original.Context(), "http", format, started, int(original.ContentLength), status, result, observedFailure)
+		observeAttempt(original.Context(), "http", stream.protocol, started, int(original.ContentLength), status, result, observedFailure)
 
 		if err := original.Context().Err(); err != nil {
 			return nil, err
@@ -116,8 +108,7 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 			return result, nil
 		}
 
-		canReset := len(streaming) > 0 && streaming[0].onRetry != nil
-		if attempt+1 == attempts || !temporaryProviderFailure(failure) || (published && !canReset) {
+		if attempt+1 == attempts || !temporaryProviderFailure(failure) || (published && stream.onRetry == nil) {
 			return nil, failure
 		}
 
@@ -137,8 +128,8 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 		}
 
 		totalWait += delay
-		if len(streaming) > 0 && streaming[0].onRetry != nil {
-			streaming[0].onRetry(Retry{Attempt: attempt + 2, MaxAttempts: providerAttempts, Delay: delay})
+		if stream.onRetry != nil {
+			stream.onRetry(Retry{Attempt: attempt + 2, MaxAttempts: providerAttempts, Delay: delay})
 		}
 
 		wait := client.waitRetry

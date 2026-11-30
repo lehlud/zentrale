@@ -85,7 +85,7 @@ func TestHTTPClientTimeoutWhileReadingBodyGetsAFreshAttempt(t *testing.T) {
 			// exact "Client.Timeout ... while reading body" error path.
 			client.HTTP.Timeout = 50 * time.Millisecond
 			client.waitRetry = func(context.Context, time.Duration) error { return nil }
-			result, err := client.post(context.Background(), domain.Provider{BaseURL: server.URL}, "/inference", map[string]any{})
+			result, err := client.post(context.Background(), domain.Provider{BaseURL: server.URL}, "/inference", map[string]any{}, streamRequest{})
 			if err != nil || result["ok"] != true || attempts.Load() != 2 {
 				t.Fatal(result, err, attempts.Load())
 			}
@@ -142,7 +142,7 @@ func TestIdleStreamIsClosedAndRetriedWithAFreshContext(t *testing.T) {
 	client := New()
 	client.idleTimeout = 50 * time.Millisecond
 	client.waitRetry = func(context.Context, time.Duration) error { return nil }
-	result, err := client.post(context.Background(), domain.Provider{BaseURL: server.URL}, "/inference", map[string]any{})
+	result, err := client.post(context.Background(), domain.Provider{BaseURL: server.URL}, "/inference", map[string]any{}, streamRequest{})
 	if err != nil || result["ok"] != true || attempts.Load() != 2 {
 		t.Fatal(result, err, attempts.Load())
 	}
@@ -161,7 +161,7 @@ func TestTransportDisconnectsHaveBoundedRetries(t *testing.T) {
 		request.Body.Close()
 		return nil, io.ErrUnexpectedEOF
 	})
-	_, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+	_, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 	if !errors.Is(err, io.ErrUnexpectedEOF) || attempts != providerAttempts {
 		t.Fatal(err, attempts)
 	}
@@ -181,7 +181,7 @@ func TestCallerDeadlineNeverStartsAnotherModelRequest(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := client.post(ctx, domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+	_, err := client.post(ctx, domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 	if !errors.Is(err, context.DeadlineExceeded) || attempts != 1 {
 		t.Fatal(err, attempts)
 	}
@@ -189,20 +189,22 @@ func TestCallerDeadlineNeverStartsAnotherModelRequest(t *testing.T) {
 
 func TestProviderRetriesOnlyRecoverableResponseFailures(t *testing.T) {
 	for _, fixture := range []struct {
-		name, kind, body string
-		retry            bool
+		name     string
+		protocol inferenceProtocol
+		body     string
+		retry    bool
 	}{
-		{"truncated JSON", "openai", `{"output":[`, true},
-		{"empty body", "openai", "", true},
-		{"truncated SSE event", "openai", "data: {\"type\":\"response.completed\",\"response\":", true},
-		{"failed JSON", "openai", `{"status":"failed","error":{"code":"server_error"}}`, true},
-		{"failed SSE", "openai", "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\"}}}\n\n", true},
-		{"Anthropic overloaded", "anthropic", "event: error\ndata: {\"error\":{\"type\":\"overloaded_error\"}}\n\n", true},
-		{"billing in JSON", "openai", `{"error":{"code":"insufficient_quota"}}`, false},
-		{"Anthropic billing", "anthropic", "event: error\ndata: {\"error\":{\"type\":\"credit_balance_too_low\"}}\n\n", false},
-		{"chat token limit", "openrouter", "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", false},
-		{"Gemini token limit", "gemini", "data: {\"candidates\":[{\"index\":0,\"finishReason\":\"MAX_TOKENS\"}]}\n\n", false},
-		{"malformed framed SSE", "openai", "data: {invalid}\n\n", false},
+		{"truncated JSON", protocolResponses, `{"output":[`, true},
+		{"empty body", protocolResponses, "", true},
+		{"truncated SSE event", protocolResponses, "data: {\"type\":\"response.completed\",\"response\":", true},
+		{"failed JSON", protocolResponses, `{"status":"failed","error":{"code":"server_error"}}`, true},
+		{"failed SSE", protocolResponses, "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\"}}}\n\n", true},
+		{"Anthropic overloaded", protocolMessages, "event: error\ndata: {\"error\":{\"type\":\"overloaded_error\"}}\n\n", true},
+		{"billing in JSON", protocolResponses, `{"error":{"code":"insufficient_quota"}}`, false},
+		{"Anthropic billing", protocolMessages, "event: error\ndata: {\"error\":{\"type\":\"credit_balance_too_low\"}}\n\n", false},
+		{"chat token limit", protocolChatCompletions, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", false},
+		{"Gemini token limit", protocolGenerateContent, "data: {\"candidates\":[{\"index\":0,\"finishReason\":\"MAX_TOKENS\"}]}\n\n", false},
+		{"malformed framed SSE", protocolResponses, "data: {invalid}\n\n", false},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			client, attempts, retries := New(), 0, 0
@@ -215,7 +217,7 @@ func TestProviderRetriesOnlyRecoverableResponseFailures(t *testing.T) {
 				}
 				return fixtureResponse(200, `{"ok":true}`), nil
 			})
-			result, err := client.post(context.Background(), domain.Provider{Kind: fixture.kind, BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{onRetry: func(Retry) { retries++ }})
+			result, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{protocol: fixture.protocol, onRetry: func(Retry) { retries++ }})
 			if fixture.retry {
 				if err != nil || result["ok"] != true || attempts != 2 || retries != 1 {
 					t.Fatal(result, err, attempts, retries)

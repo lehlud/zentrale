@@ -61,12 +61,12 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 		body["stream"] = true
 	}
 
-	applyReasoning(body, request, "anthropic")
+	applyReasoning(body, request, protocolMessages)
 	var hints map[string]any
 	if reusablePrompt(request) && len(messages) > 0 {
 		hints = map[string]any{"cache_control": ephemeralCache()}
 	}
-	data, err := client.postWithCacheHints(ctx, request, "/messages", body, hints)
+	data, err := client.postWithCacheHints(ctx, request, protocolMessages, "/messages", body, hints)
 	if err != nil {
 		return Result{}, err
 	}
@@ -92,7 +92,7 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 		}
 	}
 
-	readUsage(&result, data, usageAnthropic)
+	readUsage(&result, data, protocolMessages)
 
 	return result, nil
 }

@@ -290,11 +290,11 @@ func TestNativeAccountStreamingInference(t *testing.T) {
 		t.Fatalf("native response: %+v", result)
 	}
 
-	if _, err := readResponseStream(strings.NewReader("data: {\"type\":\"response.failed\"}\n\n")); err == nil {
+	if _, err := readProviderStream(strings.NewReader("data: {\"type\":\"response.failed\"}\n\n"), streamRequest{protocol: protocolResponses}); err == nil {
 		t.Fatal("failed stream accepted")
 	}
 
-	if _, err := readResponseStream(strings.NewReader("data: {\"type\":\"response.created\"}\n\n")); err == nil {
+	if _, err := readProviderStream(strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), streamRequest{protocol: protocolResponses}); err == nil {
 		t.Fatal("truncated stream accepted")
 	}
 }

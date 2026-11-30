@@ -72,7 +72,7 @@ func (client *HTTPClient) responses(ctx context.Context, request Request) (Resul
 		body["stream"] = true
 	}
 
-	applyReasoning(body, request, "responses")
+	applyReasoning(body, request, protocolResponses)
 	if request.OutputSchema != nil {
 		body["text"] = map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "zentrale_approval", "strict": true, "schema": request.OutputSchema,
@@ -135,7 +135,7 @@ func (client *HTTPClient) responses(ctx context.Context, request Request) (Resul
 		}
 	}
 
-	readUsage(&result, data, usageResponses)
+	readUsage(&result, data, protocolResponses)
 
 	return result, nil
 }

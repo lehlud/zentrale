@@ -12,14 +12,14 @@ func ephemeralCache() map[string]any {
 
 // Retry only an explicitly rejected cache hint, before any text was published.
 // A gateway may support one hint but reject another, so downgrade individually.
-func (client *HTTPClient) postWithCacheHints(ctx context.Context, request Request, endpoint string, body, hints map[string]any) (map[string]any, error) {
+func (client *HTTPClient) postWithCacheHints(ctx context.Context, request Request, protocol inferenceProtocol, endpoint string, body, hints map[string]any) (map[string]any, error) {
 	for field, value := range hints {
 		if !client.featureDisabled(request, field) {
 			body[field] = value
 		}
 	}
 
-	stream := request.stream()
+	stream := request.stream(protocol)
 	published := false
 	if len(hints) > 0 && stream.onText != nil {
 		stream.onText = func(text string) {

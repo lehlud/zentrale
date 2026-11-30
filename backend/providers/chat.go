@@ -68,7 +68,7 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 		body["tools"] = tools
 	}
 
-	applyReasoning(body, request, "chat")
+	applyReasoning(body, request, protocolChatCompletions)
 	var hints map[string]any
 	if reusablePrompt(request) {
 		switch request.Config.Kind {
@@ -81,7 +81,7 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 			}
 		}
 	}
-	data, err := client.postWithCacheHints(ctx, request, "/chat/completions", body, hints)
+	data, err := client.postWithCacheHints(ctx, request, protocolChatCompletions, "/chat/completions", body, hints)
 	if err != nil {
 		return Result{}, err
 	}
@@ -110,7 +110,7 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 		})
 	}
 
-	readUsage(&result, data, usageChat)
+	readUsage(&result, data, protocolChatCompletions)
 
 	return result, nil
 }

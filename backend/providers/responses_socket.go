@@ -49,7 +49,7 @@ func (client *HTTPClient) responsesTransport(ctx context.Context, request Reques
 		}
 		client.disableFeature(request, "websocket")
 	}
-	return client.post(ctx, request.Config, "/responses", body, request.stream())
+	return client.post(ctx, request.Config, "/responses", body, request.stream(protocolResponses))
 }
 
 func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Request, body map[string]any) (map[string]any, error) {
@@ -122,7 +122,7 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		} else if errors.Is(cause, errProviderIdle) && !IsCyberPolicyError(failure) {
 			failure = errProviderIdle
 		}
-		observeAttempt(ctx, "websocket", usageResponses, started, sent, status, data, failure)
+		observeAttempt(ctx, "websocket", protocolResponses, started, sent, status, data, failure)
 		if failure == nil {
 			socket.options = optionsHash
 			socket.responseID = asString(data["id"])

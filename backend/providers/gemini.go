@@ -68,13 +68,13 @@ func (client *HTTPClient) gemini(ctx context.Context, request Request) (Result, 
 		endpoint = "/models/" + url.PathEscape(request.Model.ID) + ":streamGenerateContent?alt=sse"
 	}
 
-	applyReasoning(body, request, "gemini")
+	applyReasoning(body, request, protocolGenerateContent)
 	if request.MaxOutputTokens > 0 {
 		generation := asObject(body["generationConfig"])
 		generation["maxOutputTokens"] = request.MaxOutputTokens
 		body["generationConfig"] = generation
 	}
-	data, err := client.post(ctx, request.Config, endpoint, body, request.stream())
+	data, err := client.post(ctx, request.Config, endpoint, body, request.stream(protocolGenerateContent))
 	if err != nil {
 		return Result{}, err
 	}
@@ -104,7 +104,7 @@ func (client *HTTPClient) gemini(ctx context.Context, request Request) (Result, 
 		}
 	}
 
-	readUsage(&result, data, usageGemini)
+	readUsage(&result, data, protocolGenerateContent)
 
 	return result, nil
 }

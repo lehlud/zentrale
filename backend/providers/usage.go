@@ -1,45 +1,23 @@
 package providers
 
-type usageFormat uint8
-
-const (
-	usageResponses usageFormat = iota
-	usageChat
-	usageAnthropic
-	usageGemini
-)
-
-func (request streamRequest) usageFormat() usageFormat {
-	switch request.kind {
-	case "openai":
-		return usageResponses
-	case "anthropic":
-		return usageAnthropic
-	case "gemini":
-		return usageGemini
-	default:
-		return usageChat
-	}
-}
-
 // Attempt traces, billing and conversation estimates all use the same token
 // accounting. A missing cache count remains distinct from an explicit zero.
-func readUsage(result *Result, data map[string]any, format usageFormat) {
+func readUsage(result *Result, data map[string]any, protocol inferenceProtocol) {
 	usage := asObject(data["usage"])
-	switch format {
-	case usageGemini:
+	switch protocol {
+	case protocolGenerateContent:
 		usage := asObject(data["usageMetadata"])
 		readTokenCounts(result, usage["promptTokenCount"], usage["candidatesTokenCount"])
 		result.OutputTokens += asInt(usage["thoughtsTokenCount"])
 		result.CachedTokens = asInt(usage["cachedContentTokenCount"])
 		result.CacheReadKnown = usage["cachedContentTokenCount"] != nil
-	case usageChat:
+	case protocolChatCompletions:
 		readTokenCounts(result, usage["prompt_tokens"], usage["completion_tokens"])
 		readCompatibleCacheUsage(result, asObject(usage["prompt_tokens_details"]))
 		if cost, ok := usage["cost"].(float64); ok {
 			result.Cost = &cost
 		}
-	case usageAnthropic:
+	case protocolMessages:
 		readTokenCounts(result, usage["input_tokens"], usage["output_tokens"])
 		result.CachedTokens = asInt(usage["cache_read_input_tokens"])
 		result.CacheReadKnown = usage["cache_read_input_tokens"] != nil
@@ -48,7 +26,7 @@ func readUsage(result *Result, data map[string]any, format usageFormat) {
 		result.CacheWriteLongTokens = asInt(asObject(usage["cache_creation"])["ephemeral_1h_input_tokens"])
 		// Anthropic reports cached tokens outside input_tokens.
 		result.InputTokens += result.CachedTokens + result.CacheWriteTokens
-	case usageResponses:
+	case protocolResponses:
 		readTokenCounts(result, usage["input_tokens"], usage["output_tokens"])
 		readCompatibleCacheUsage(result, asObject(usage["input_tokens_details"]))
 	}

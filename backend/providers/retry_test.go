@@ -70,6 +70,7 @@ func TestProviderRetriesTemporaryRejectionsWithIdenticalRequest(t *testing.T) {
 				map[string]any{
 					"prompt_cache_key": "stable-cache-key",
 				},
+				streamRequest{},
 			)
 			if err != nil || result["ok"] != true || attempts != 3 || waits != 2 {
 				t.Fatal(result, err, attempts, waits)
@@ -114,7 +115,7 @@ func TestProviderDoesNotRetryPermanentFailures(t *testing.T) {
 					BaseURL: "https://provider.example",
 				},
 				"/inference",
-				map[string]any{},
+				map[string]any{}, streamRequest{},
 			)
 			if err == nil || attempts != 1 {
 				t.Fatal(err, attempts)
@@ -183,7 +184,7 @@ func TestProviderRetryLimitAdviceAndCancellation(t *testing.T) {
 			BaseURL: "https://provider.example",
 		},
 		"/inference",
-		map[string]any{},
+		map[string]any{}, streamRequest{},
 	)
 	if err == nil || attempts != providerAttempts || waits != providerAttempts-1 {
 		t.Fatal(err, attempts, waits)
@@ -198,7 +199,7 @@ func TestProviderRetryLimitAdviceAndCancellation(t *testing.T) {
 
 	_, err = client.post(ctx, domain.Provider{
 		BaseURL: "https://provider.example",
-	}, "/inference", map[string]any{})
+	}, "/inference", map[string]any{}, streamRequest{})
 	if !errors.Is(err, context.Canceled) || attempts != 1 {
 		t.Fatal(err, attempts)
 	}
@@ -223,7 +224,7 @@ func TestProvider503BackoffGrowsAndExhaustionKeepsHTTPError(t *testing.T) {
 		waits = append(waits, delay)
 		return nil
 	}
-	_, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+	_, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 	var failure *HTTPError
 	if !errors.As(err, &failure) || failure.Status != 503 || attempts != 4 || len(waits) != 3 {
 		t.Fatal(err, attempts, waits)
@@ -248,7 +249,7 @@ func TestSlowGenerationDoesNotConsumeTheRetryBackoffBudget(t *testing.T) {
 			}
 			return fixtureResponse(200, `{"ok":true}`), nil
 		})
-		result, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{})
+		result, err := client.post(context.Background(), domain.Provider{BaseURL: "https://provider.example"}, "/inference", map[string]any{}, streamRequest{})
 		if err != nil || result["ok"] != true || attempts != 2 {
 			t.Fatal("a slow first attempt prevented recovery", result, err, attempts)
 		}

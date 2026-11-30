@@ -130,7 +130,7 @@ func TestResponsesRoutingRejectsForeignProtocolsAndInvalidTokens(t *testing.T) {
 			return response, nil
 		})
 		for range 2 {
-			_, err := client.post(ctx, domain.Provider{Kind: test.kind, AuthMode: test.mode, BaseURL: "https://provider.example", OAuth: &domain.OAuthTokens{AccountID: "account"}}, test.endpoint, map[string]any{"model": "model", "prompt_cache_key": "key"})
+			_, err := client.post(ctx, domain.Provider{Kind: test.kind, AuthMode: test.mode, BaseURL: "https://provider.example", OAuth: &domain.OAuthTokens{AccountID: "account"}}, test.endpoint, map[string]any{"model": "model", "prompt_cache_key": "key"}, streamRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,7 +193,7 @@ func TestResponsesRouteBindingCannotBeInheritedByAnotherProtocol(t *testing.T) {
 		return fixtureResponse(200, `{"ok":true}`), nil
 	})
 	for _, body := range []any{map[string]any{"model": "other"}, []any{"non-object request"}} {
-		if _, err := client.post(bound.Context(), domain.Provider{Kind: "anthropic", BaseURL: "https://api.anthropic.com/v1"}, "/messages", body); err != nil {
+		if _, err := client.post(bound.Context(), domain.Provider{Kind: "anthropic", BaseURL: "https://api.anthropic.com/v1"}, "/messages", body, streamRequest{protocol: protocolMessages}); err != nil {
 			t.Fatal(err)
 		}
 	}
