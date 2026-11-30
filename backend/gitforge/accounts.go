@@ -13,12 +13,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/internal/keylock"
-	"github.com/lehlud/zentrale/netguard"
-	"github.com/lehlud/zentrale/oauthflow"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/internal/keylock"
+	"github.com/lklehnert/zentrale/netguard"
+	"github.com/lklehnert/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 type account struct {

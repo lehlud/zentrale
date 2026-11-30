@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/netguard"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/netguard"
 )
 
 type Client struct {

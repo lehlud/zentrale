@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var adaptiveClaude = regexp.MustCompile(`(?:^|/)claude-(?:(?:opus|sonnet)-4[.-][678]|(?:opus|sonnet|haiku|fable|mythos)-5)(?:[.-]|$)`)

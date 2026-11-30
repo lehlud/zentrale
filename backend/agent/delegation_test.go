@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // These are prompt-contract tests, not a claim about any provider's measured

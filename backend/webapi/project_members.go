@@ -6,8 +6,8 @@ import (
 	"slices"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/auth"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/auth"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type ProjectMember struct {

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func hasProjectTarget(user domain.User, grants []string, kind, id, owner string) bool {

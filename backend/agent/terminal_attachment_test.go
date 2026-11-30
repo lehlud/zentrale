@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func TestDaemonTerminalReattachesSameShellAndAcknowledgedInput(t *testing.T) {

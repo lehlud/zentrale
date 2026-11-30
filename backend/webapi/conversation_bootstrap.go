@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // conversationBootstrapField combines project selection and compact transcript

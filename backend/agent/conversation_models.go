@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var errConversationModelChanged = errors.New("conversation model changed during request preparation")

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // UserProjects pages only projects visible to this account. Filtering before

@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 type oauthApp struct {

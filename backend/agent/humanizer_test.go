@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 type stubHostedInference func(context.Context, domain.Provider, string, map[string]any, time.Duration) (json.RawMessage, error)

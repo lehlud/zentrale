@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 type gatedStreamingProvider struct{ release <-chan struct{} }

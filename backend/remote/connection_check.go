@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func HostKeyChallenge(err error) domain.SSHHostKey {

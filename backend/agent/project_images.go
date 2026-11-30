@@ -12,7 +12,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 const (

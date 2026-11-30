@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestDeviceProtocolRetryClassification(t *testing.T) {

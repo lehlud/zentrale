@@ -3,7 +3,7 @@ package agent
 import (
 	"context"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) ConnectRepository(ctx context.Context, projectID, connectionID, repositoryID string) (domain.Source, error) {

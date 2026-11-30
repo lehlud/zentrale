@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) ownInstructions(agent domain.Agent) ([]map[string]any, error) {

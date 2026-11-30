@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestCodeModeFailureReportsCompletedMutationsAndJobsWithoutReplayingThem(t *testing.T) {

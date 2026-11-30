@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // This marker also distinguishes completion audits from action permissions in

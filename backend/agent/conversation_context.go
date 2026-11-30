@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 // Read call identities without reconstructing provider wire items. Reasoning

@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
-	"github.com/lehlud/zentrale/vscode"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
+	"github.com/lklehnert/zentrale/vscode"
 )
 
 func (server *Server) ide(requestContext echo.Context) error {

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // LocalShortChatMachineID never refers to an SSH machine or a project target.

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 const predictionResource = "replicate_prediction"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)

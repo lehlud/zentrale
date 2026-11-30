@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestMessageCursorScrollbackIgnoresNewOutputAndOtherAgents(t *testing.T) {

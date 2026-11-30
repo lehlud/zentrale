@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 //go:embed scripts/storage_quota.py

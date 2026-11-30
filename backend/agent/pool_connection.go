@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Pool checks sample ten percent, rounded up, bounded by both the probe limits

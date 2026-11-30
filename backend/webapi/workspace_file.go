@@ -9,7 +9,7 @@ import (
 	"strconv"
 
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/agent"
+	"github.com/lklehnert/zentrale/agent"
 )
 
 func (server *Server) workspaceFile(c echo.Context) error {

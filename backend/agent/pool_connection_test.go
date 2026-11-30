@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/internal/testssh"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/internal/testssh"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func TestPoolConnectionSampleSize(t *testing.T) {

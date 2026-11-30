@@ -2,7 +2,7 @@
 
 package main
 
-import "github.com/lehlud/zentrale/agent"
+import "github.com/lklehnert/zentrale/agent"
 
 // Only the browser fixture build uses protocol-simulating SSH servers. Normal
 // binaries always use the reconnectable daemon; errors never select this path.

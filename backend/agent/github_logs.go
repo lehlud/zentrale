@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lehlud/zentrale/netguard"
+	"github.com/lklehnert/zentrale/netguard"
 )
 
 const (

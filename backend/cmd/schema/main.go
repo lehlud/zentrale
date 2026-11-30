@@ -8,7 +8,7 @@ import (
 	"sort"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/webapi"
+	"github.com/lklehnert/zentrale/webapi"
 )
 
 func main() {

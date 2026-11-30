@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/internal/testssh"
-	"github.com/lehlud/zentrale/providers"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/internal/testssh"
+	"github.com/lklehnert/zentrale/providers"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func TestBackgroundGPUJobsOverlapOnDifferentHostsWithoutChangingDefault(t *testing.T) {

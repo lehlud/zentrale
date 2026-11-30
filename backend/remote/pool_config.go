@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 	"gopkg.in/yaml.v3"
 )
 

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/providerlogin"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func (engine *Engine) RefreshProviderModels(ctx context.Context, providerID string) error {

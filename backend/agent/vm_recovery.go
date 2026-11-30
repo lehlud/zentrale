@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // RecoverVM is a harness operation, never an agent tool. The caller holds the

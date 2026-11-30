@@ -5,8 +5,8 @@ import (
 	"reflect"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/gitforge"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/gitforge"
 )
 
 func gitStringArgs(names ...string) graphql.FieldConfigArgument {

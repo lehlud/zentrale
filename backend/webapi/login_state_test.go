@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providerlogin"
 )
 
 func TestLoginStateQueriesAuthenticatedReadonlyAndServerPushed(t *testing.T) {

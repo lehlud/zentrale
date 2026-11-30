@@ -6,7 +6,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 const checkoutHistoryKind = "repository_checkout_history"

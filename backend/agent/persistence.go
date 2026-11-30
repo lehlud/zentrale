@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) listAll(kind string, parent *string, fields ...string) ([]map[string]any, error) {

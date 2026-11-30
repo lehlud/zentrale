@@ -8,8 +8,8 @@ import (
 	"math"
 	"unicode/utf8"
 
-	"github.com/lehlud/zentrale/codemode"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/codemode"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 const maximumModelToolOutputBytes = 16000

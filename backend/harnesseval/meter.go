@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 type requestMeter struct {

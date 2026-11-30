@@ -3,7 +3,7 @@ package remote
 import (
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestShortChatVMRequiresManagedRunnerAndRemovesMounts(t *testing.T) {

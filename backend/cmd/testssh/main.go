@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/lehlud/zentrale/internal/testssh"
+	"github.com/lklehnert/zentrale/internal/testssh"
 )
 
 func main() {

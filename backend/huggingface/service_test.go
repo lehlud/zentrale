@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 const testToken = "hf_DummyCredentialForTests123456789"

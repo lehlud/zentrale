@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (i *Instance) MessageHistory(ctx context.Context, agentID string) ([]domain.Message, error) {

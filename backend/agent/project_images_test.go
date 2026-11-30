@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestProjectImageToolStreamsReviewedSnapshotIntoNextModelRequest(t *testing.T) {

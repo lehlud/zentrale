@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/vscode"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/vscode"
 )
 
 // EditorTarget keeps terminals and workspace extensions in the selected agent's

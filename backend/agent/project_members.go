@@ -4,7 +4,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) SetProjectMember(projectID, ownerID, memberID string, add bool) error {

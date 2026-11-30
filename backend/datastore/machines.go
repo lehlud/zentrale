@@ -3,7 +3,7 @@ package datastore
 import (
 	"database/sql"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (i *Instance) ListMachines() ([]domain.Machine, error) {

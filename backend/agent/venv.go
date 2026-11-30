@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func (engine *Engine) createShortChatVenv(ctx context.Context, chat domain.Agent, args map[string]any) (any, error) {

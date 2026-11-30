@@ -1,6 +1,6 @@
 package agent
 
-import "github.com/lehlud/zentrale/domain"
+import "github.com/lklehnert/zentrale/domain"
 
 // Reuse is checked against the bytes' SHA-256 and instruction revision on every
 // read. Keeping a remote watcher per grant added processes without strengthening

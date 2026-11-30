@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 func (service *Service) beginBrowser(ctx context.Context, value account) (domain.GitLogin, error) {

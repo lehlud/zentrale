@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Check the shared prompt contract, not a model's measured formatting behavior.

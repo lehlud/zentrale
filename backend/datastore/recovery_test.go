@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestRecoverySelectsDurableWorkInExistingDatabase(t *testing.T) {

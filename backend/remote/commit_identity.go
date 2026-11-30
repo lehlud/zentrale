@@ -1,6 +1,6 @@
 package remote
 
-import "github.com/lehlud/zentrale/domain"
+import "github.com/lklehnert/zentrale/domain"
 
 // Scope defaults to the command tree rather than changing the SSH user's Git
 // configuration or repositories that may also be used outside Zentrale.

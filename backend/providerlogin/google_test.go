@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 func TestGoogleOwnAppPKCEOfflineExchangeAndRefresh(t *testing.T) {

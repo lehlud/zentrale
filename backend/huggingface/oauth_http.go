@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 // No write, inference, billing, email or request-gated-repos permission is

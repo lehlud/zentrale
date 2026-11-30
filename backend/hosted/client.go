@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/netguard"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/netguard"
 )
 
 const ReplicateURL = "https://api.replicate.com/v1"

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) projectMachines(agentRecord domain.Agent) ([]domain.Machine, error) {

@@ -10,8 +10,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func mcpConnectArguments(arguments map[string]any, network bool) (mcpServerInfo, error) {

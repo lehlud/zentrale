@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 // Exercise real workspace preparation over the existing loopback SSH peer.

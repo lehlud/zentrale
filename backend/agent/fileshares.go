@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/fileshare"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/fileshare"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 const fileShareKind = "file_share"

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/auth"
-	"github.com/lehlud/zentrale/auth/oidc"
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/auth"
+	"github.com/lklehnert/zentrale/auth/oidc"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 func TestOIDCInstallationRedirectsDirectlyAndDoesNotOfferPasswordLogin(t *testing.T) {

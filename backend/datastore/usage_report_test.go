@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func newUsageReportStore(t *testing.T) *Instance {

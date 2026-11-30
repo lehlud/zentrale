@@ -8,7 +8,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/agent"
+	"github.com/lklehnert/zentrale/agent"
 )
 
 type sideQuestion struct {

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (client *Client) replicate(ctx context.Context, provider domain.Provider, target string, input json.RawMessage) (_ json.RawMessage, err error) {

@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 func testStore(t *testing.T) *datastore.Instance {

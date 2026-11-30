@@ -4,7 +4,7 @@ import (
 	"errors"
 	"math"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Some account catalogs omit context limits or prices. Explicit estimates belong

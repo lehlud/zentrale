@@ -3,8 +3,8 @@ package agent
 import (
 	"encoding/json"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func objectSchema(properties map[string]any, required ...string) map[string]any {

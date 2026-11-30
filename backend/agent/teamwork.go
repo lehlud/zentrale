@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) CurrentTeamwork(agentID string) (*domain.Teamwork, error) {

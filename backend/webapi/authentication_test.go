@@ -12,7 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/graphql-go/graphql"
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/auth"
+	"github.com/lklehnert/zentrale/auth"
 )
 
 func TestSessionCookiesUseTheAuthenticationModeLifetime(t *testing.T) {

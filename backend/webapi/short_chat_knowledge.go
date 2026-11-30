@@ -10,8 +10,8 @@ import (
 
 	"github.com/graphql-go/graphql"
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 func (builder *schemaBuilder) shortChatKnowledgeFields(queries, mutations graphql.Fields) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Validate the entire batch before starting. Only independent read-only actions

@@ -3,7 +3,7 @@ package providers
 import (
 	"encoding/base64"
 	"encoding/json"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // imageContent converts only request-local image bytes to native protocol parts.

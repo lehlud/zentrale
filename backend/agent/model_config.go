@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providerlogin"
 )
 
 type inferenceConfig struct {

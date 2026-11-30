@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var errAgentRemoving = errors.New("this agent is being removed")

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func poolKeyFixture(id string) domain.Pool {

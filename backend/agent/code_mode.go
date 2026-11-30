@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lehlud/zentrale/codemode"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/codemode"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func codeModeTools() []string {

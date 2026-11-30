@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (client *Client) beginOpenAI(ctx context.Context, providerID string) (Transaction, error) {

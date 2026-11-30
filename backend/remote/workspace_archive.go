@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // VerifyArchiveGit checks one already verified ownership receipt at a time.

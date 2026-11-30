@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // One bounded outbox worker; slow/unavailable hosts cannot block API requests.

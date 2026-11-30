@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/datastore"
 	"io"
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 const foregroundCommandLimit = 90 * time.Second

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) writeStdin(ctx context.Context, record domain.Agent, request interaction) (any, error) {

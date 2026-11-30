@@ -7,8 +7,8 @@ import (
 	"slices"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (builder *schemaBuilder) modelChoiceName(kind string) graphql.FieldResolveFn {

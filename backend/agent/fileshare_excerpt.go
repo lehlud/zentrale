@@ -6,7 +6,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
-	"github.com/lehlud/zentrale/fileshare"
+	"github.com/lklehnert/zentrale/fileshare"
 )
 
 const (

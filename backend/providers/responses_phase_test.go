@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestResponsesPhaseAndEncryptedReasoningReplay(t *testing.T) {

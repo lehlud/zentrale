@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 const shortChatVMKind = "short_chat_vm_placement"

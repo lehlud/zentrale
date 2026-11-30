@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (service *Service) refreshOAuth(ctx context.Context) error {

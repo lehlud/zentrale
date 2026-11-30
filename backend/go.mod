@@ -1,4 +1,4 @@
-module github.com/lehlud/zentrale
+module github.com/lklehnert/zentrale
 
 go 1.27.3
 

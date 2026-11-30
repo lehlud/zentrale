@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/huggingface"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/huggingface"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 const humanizerAction = "humanize_text"

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/lehlud/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/providerlogin"
 )
 
 func (engine *Engine) saveProviderLogin(transaction providerlogin.Transaction) error {

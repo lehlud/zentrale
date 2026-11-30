@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (engine *Engine) question(agentRecord domain.Agent, action string, args map[string]any) (any, error) {

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (client *Client) beginOpenRouter(providerID string) Transaction {

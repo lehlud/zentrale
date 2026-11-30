@@ -4,12 +4,12 @@
 
 ## Docker
 
-Pushes to `deploy` publish `ghcr.io/lehlud/zentrale` with the `latest` tag and a
+Pushes to `deploy` publish `ghcr.io/lklehnert/zentrale` with the `latest` tag and a
 tag containing the first 10 characters of the commit SHA. Pull `latest` for the
 current release, or replace it with the commit tag to pin a specific build:
 
 ```sh
-docker pull ghcr.io/lehlud/zentrale:latest
+docker pull ghcr.io/lklehnert/zentrale:latest
 ```
 
 Build and start from the repository root:
@@ -64,7 +64,7 @@ from an expired session and a missing route. Do not disable origin checks.
 ### Coolify with GHCR and local KVM
 
 Use [`ghcr-compose.yaml`](../ghcr-compose.yaml) as the Compose definition. It
-pulls `ghcr.io/lehlud/zentrale:latest`, keeps `/data` in a named volume, and
+pulls `ghcr.io/lklehnert/zentrale:latest`, keeps `/data` in a named volume, and
 exposes the service through Coolify's proxy rather than publishing a host port.
 
 1. The Coolify deployment host needs Linux x86-64 and a working `/dev/kvm`.

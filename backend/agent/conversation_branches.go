@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var errConversationUnavailable = errors.New("conversation not found or not available")

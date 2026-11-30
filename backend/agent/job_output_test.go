@@ -6,9 +6,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func TestJobCursorReadsUTF8AcrossStorageAndPageBoundaries(t *testing.T) {

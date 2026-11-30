@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var errUsageDateRange = errors.New("usage report requires a valid UTC date range of up to 366 days (YYYY-MM-DD, end exclusive)")

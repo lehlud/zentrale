@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // testCatalogProvider adds a global provider with one catalog model.

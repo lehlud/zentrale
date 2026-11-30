@@ -3,7 +3,7 @@ package agent
 import (
 	"errors"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type approvalInstructionScope struct {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type responsesTurnKey struct{}

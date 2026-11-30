@@ -1,9 +1,9 @@
 package agent
 
 import (
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/gitforge"
-	"github.com/lehlud/zentrale/huggingface"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/gitforge"
+	"github.com/lklehnert/zentrale/huggingface"
 )
 
 func (engine *Engine) GitFor(userID string) *gitforge.Service {

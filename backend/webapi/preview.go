@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 	xhtml "golang.org/x/net/html"
 )
 

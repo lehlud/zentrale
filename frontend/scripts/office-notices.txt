@@ -9,4 +9,4 @@ https://github.com/cryptpad/onlyoffice-x2t-wasm/tree/v9.3.2%2B4
 Original projects: https://github.com/Euro-Office and https://github.com/ONLYOFFICE
 
 Zentrale's packaging and sandbox bridge:
-https://github.com/lehlud/zentrale/tree/master/frontend/scripts
+https://github.com/lklehnert/zentrale/tree/master/frontend/scripts

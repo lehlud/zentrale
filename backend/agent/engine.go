@@ -9,16 +9,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/gitforge"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/huggingface"
-	"github.com/lehlud/zentrale/internal/keylock"
-	"github.com/lehlud/zentrale/modelcatalog"
-	"github.com/lehlud/zentrale/providerlogin"
-	"github.com/lehlud/zentrale/providers"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/gitforge"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/huggingface"
+	"github.com/lklehnert/zentrale/internal/keylock"
+	"github.com/lklehnert/zentrale/modelcatalog"
+	"github.com/lklehnert/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/providers"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // NewID creates a compact resource reference, not an authentication token.

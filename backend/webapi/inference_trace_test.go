@@ -1,7 +1,7 @@
 package webapi
 
 import (
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 	"testing"
 )
 

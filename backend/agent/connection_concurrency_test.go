@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func TestWarmEditorDoesNotWaitForAgentWorkspaceReceipt(t *testing.T) {

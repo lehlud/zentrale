@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
 )
 
 func TestSetupModalHumanizerDeploysAndSelectsModel(t *testing.T) {

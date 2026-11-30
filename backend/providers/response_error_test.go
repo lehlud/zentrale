@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestTerminalResponseErrorsRetainOnlyDiagnosticFields(t *testing.T) {

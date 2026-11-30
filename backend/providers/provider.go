@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/netguard"
-	"github.com/lehlud/zentrale/providerlogin"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/netguard"
+	"github.com/lklehnert/zentrale/providerlogin"
 )
 
 type Tool struct {
@@ -277,7 +277,7 @@ func (client *HTTPClient) post(
 	}
 
 	if configuration.Kind == "featherless" {
-		req.Header.Set("HTTP-Referer", "https://github.com/lehlud/zentrale")
+		req.Header.Set("HTTP-Referer", "https://github.com/lklehnert/zentrale")
 		req.Header.Set("X-Title", "Zentrale")
 	}
 

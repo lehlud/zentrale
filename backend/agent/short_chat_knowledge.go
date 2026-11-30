@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 const shortChatPromptSetting = "short_chat_system_prompt"

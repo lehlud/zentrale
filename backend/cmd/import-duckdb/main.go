@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/lehlud/zentrale/datastore"
+	"github.com/lklehnert/zentrale/datastore"
 )
 
 func main() {

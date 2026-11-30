@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 // A provider policy rejection can be a false positive: the work is authorized,

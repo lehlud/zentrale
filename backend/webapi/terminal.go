@@ -17,8 +17,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // Unlike non-browser API calls, browser terminals must always supply an exact

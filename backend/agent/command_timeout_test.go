@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestCommandTimeoutRequiresFinitePositiveInteger(t *testing.T) {

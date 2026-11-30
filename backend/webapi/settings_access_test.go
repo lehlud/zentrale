@@ -5,8 +5,8 @@ import (
 	"net/http/cookiejar"
 	"testing"
 
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func settingsAccounts(t *testing.T) (*apiFixture, *apiFixture, string) {

@@ -3,7 +3,7 @@ package agent
 import (
 	"errors"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Called under configMu. Mutations of this project retry rather than racing a

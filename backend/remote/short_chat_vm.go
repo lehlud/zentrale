@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var shortChatScopePattern = regexp.MustCompile(`^shortchat-[a-f0-9]{56}$`)

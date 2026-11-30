@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestShortChatUsesCustomInstructionsAndReferences(t *testing.T) {

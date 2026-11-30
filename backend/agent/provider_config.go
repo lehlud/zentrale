@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
-	"github.com/lehlud/zentrale/providers"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
+	"github.com/lklehnert/zentrale/providers"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func (engine *Engine) SaveProvider(configuration domain.Provider) (domain.Provider, error) {

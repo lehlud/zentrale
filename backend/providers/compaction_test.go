@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type fixtureTransport func(*http.Request) (*http.Response, error)

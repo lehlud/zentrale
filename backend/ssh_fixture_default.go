@@ -2,6 +2,6 @@
 
 package main
 
-import "github.com/lehlud/zentrale/agent"
+import "github.com/lklehnert/zentrale/agent"
 
 func configureSyntheticSSHFixtures(_ *agent.Engine) {}

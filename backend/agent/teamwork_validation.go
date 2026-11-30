@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func validateTeamTasks(tasks []domain.TeamTask, pattern string) error {

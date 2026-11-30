@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 type meteredFixture struct{ complete, compact int }

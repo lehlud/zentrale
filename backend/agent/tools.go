@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/huggingface"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/huggingface"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 type toolPolicy struct {

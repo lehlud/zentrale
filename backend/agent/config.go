@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func (engine *Engine) SaveMachine(machine domain.Machine) (domain.Machine, error) {

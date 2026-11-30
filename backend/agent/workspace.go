@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func prepareRemoteWorkspace(

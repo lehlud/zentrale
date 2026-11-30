@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type SSHKeyClaim struct {

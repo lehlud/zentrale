@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // Include many unrelated agents, model wire blobs and old job output: a tiny

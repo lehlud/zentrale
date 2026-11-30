@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 const mainInstructions = `You are an autonomous agent in Zentrale. Work until the user's task is complete.

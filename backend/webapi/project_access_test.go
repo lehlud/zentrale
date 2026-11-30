@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestMultiuserHTTPAccess(t *testing.T) {

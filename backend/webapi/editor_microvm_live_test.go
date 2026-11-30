@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/auth"
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
-	"github.com/lehlud/zentrale/vscode"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/auth"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
+	"github.com/lklehnert/zentrale/vscode"
 )
 
 // This opt-in test uses only a disposable database copy and newly owned remote

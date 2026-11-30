@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 var ErrGoogleReauthorization = errors.New("Google API authorization expired or was revoked; sign in again")

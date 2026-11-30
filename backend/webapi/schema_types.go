@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var resourceTypes = map[string]reflect.Type{

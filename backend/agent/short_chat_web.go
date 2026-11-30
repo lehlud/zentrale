@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lehlud/zentrale/netguard"
+	"github.com/lklehnert/zentrale/netguard"
 	"golang.org/x/net/html"
 )
 

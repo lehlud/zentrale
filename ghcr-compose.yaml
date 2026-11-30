@@ -1,6 +1,6 @@
 services:
   zentrale:
-    image: ghcr.io/lehlud/zentrale:latest
+    image: ghcr.io/lklehnert/zentrale:latest
     pull_policy: always
     init: true
     restart: unless-stopped

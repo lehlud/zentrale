@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestLargeNativeCheckpointRemainsUsableWithoutRepeatedCompaction(t *testing.T) {

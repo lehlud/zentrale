@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/auth"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/auth"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type oauthCatalogTransport func(*http.Request) (*http.Response, error)

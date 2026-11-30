@@ -10,10 +10,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/gitforge"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/gitforge"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func (engine *Engine) gitKnownHosts(ctx context.Context, source domain.Source) (string, domain.SSHHostKey, error) {

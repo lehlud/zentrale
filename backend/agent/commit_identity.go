@@ -1,6 +1,6 @@
 package agent
 
-import "github.com/lehlud/zentrale/domain"
+import "github.com/lklehnert/zentrale/domain"
 
 func (engine *Engine) CommitIdentity() (domain.CommitIdentity, error) {
 	return engine.UserCommitIdentity(domain.InitialUserID)

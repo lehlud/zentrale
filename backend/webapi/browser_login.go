@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/oauthflow"
+	"github.com/lklehnert/zentrale/oauthflow"
 )
 
 // A browser redirect is not authentication. The same-origin completion POST

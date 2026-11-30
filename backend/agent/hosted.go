@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/hosted"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/hosted"
 )
 
 const hostedModelAction = "run_hosted_model"

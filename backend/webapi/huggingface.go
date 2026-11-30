@@ -4,7 +4,7 @@ import (
 	"reflect"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func (builder *schemaBuilder) huggingFaceQueries() graphql.Fields {

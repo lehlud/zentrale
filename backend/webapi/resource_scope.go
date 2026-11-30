@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 var errResourceUnavailable = errors.New("resource not found or not available")

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 const sessionIssuer = "zentrale"

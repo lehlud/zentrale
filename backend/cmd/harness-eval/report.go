@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func formatCost(usage domain.UsageSummary) string {

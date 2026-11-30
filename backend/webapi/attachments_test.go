@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestAttachmentAPIAuthOriginScopeBinaryRetryAndRasterPreview(t *testing.T) {

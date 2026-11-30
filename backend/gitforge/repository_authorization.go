@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 // RefreshRepositoryAuthorization re-registers an existing managed GitHub key

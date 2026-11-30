@@ -3,7 +3,7 @@ package datastore
 import (
 	"encoding/json"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 type ResourceWrite struct {

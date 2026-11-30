@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/internal/testssh"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/internal/testssh"
 	"golang.org/x/crypto/ssh"
 )
 

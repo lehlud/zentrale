@@ -3,7 +3,7 @@ package agent
 import (
 	"fmt"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Waiting for an explicitly required answer is not an error, a user pause or a

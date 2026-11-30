@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"text/tabwriter"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/harnesseval"
-	"github.com/lehlud/zentrale/providers"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/harnesseval"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func copySnapshot(source, destination string) error {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 func TestPoolStorageAndQuotaConfiguration(t *testing.T) {

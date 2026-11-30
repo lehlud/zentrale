@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
 )
 
 // Called under configMu. Remove dependent connection configurations, detach

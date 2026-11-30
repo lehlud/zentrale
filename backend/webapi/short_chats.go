@@ -6,9 +6,9 @@ import (
 	"reflect"
 
 	"github.com/graphql-go/graphql"
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/remote"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/remote"
 )
 
 func (builder *schemaBuilder) shortChatFields(queries, mutations graphql.Fields) {

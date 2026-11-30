@@ -17,12 +17,12 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/graphql-go/graphql"
 	"github.com/labstack/echo/v4"
-	"github.com/lehlud/zentrale/agent"
-	"github.com/lehlud/zentrale/auth"
-	"github.com/lehlud/zentrale/auth/oidc"
-	"github.com/lehlud/zentrale/datastore"
-	"github.com/lehlud/zentrale/domain"
-	"github.com/lehlud/zentrale/vscode"
+	"github.com/lklehnert/zentrale/agent"
+	"github.com/lklehnert/zentrale/auth"
+	"github.com/lklehnert/zentrale/auth/oidc"
+	"github.com/lklehnert/zentrale/datastore"
+	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/vscode"
 	"golang.org/x/crypto/ssh"
 )
 
