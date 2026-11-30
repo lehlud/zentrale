@@ -48,7 +48,7 @@ func TestResponsesCacheUsageDistinguishesMissingZeroAndMixedWrites(t *testing.T)
 			}
 
 			var result Result
-			readResponsesUsage(&result, usage)
+			readUsage(&result, map[string]any{"usage": usage}, usageResponses)
 
 			if result.UsageKnown != test.known ||
 				result.CacheReadKnown != test.read ||

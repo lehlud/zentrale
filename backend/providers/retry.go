@@ -29,6 +29,10 @@ type Retry struct {
 func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.Request, streaming ...streamRequest) (map[string]any, error) {
 	var totalWait time.Duration
 	attempts := providerAttempts
+	format := usageResponses
+	if len(streaming) > 0 {
+		format = streaming[0].usageFormat()
+	}
 	if len(streaming) > 0 && streaming[0].singleAttempt {
 		attempts = 1
 		direct := *httpClient
@@ -98,7 +102,7 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 		} else if idle {
 			observedFailure = errProviderIdle
 		}
-		observeAttempt(original.Context(), "http", started, int(original.ContentLength), status, result, observedFailure)
+		observeAttempt(original.Context(), "http", format, started, int(original.ContentLength), status, result, observedFailure)
 
 		if err := original.Context().Err(); err != nil {
 			return nil, err

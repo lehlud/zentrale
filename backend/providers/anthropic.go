@@ -92,15 +92,7 @@ func (client *HTTPClient) anthropic(ctx context.Context, request Request) (Resul
 		}
 	}
 
-	usage := asObject(data["usage"])
-	result.UsageKnown = usage["input_tokens"] != nil && usage["output_tokens"] != nil
-	result.CachedTokens = asInt(usage["cache_read_input_tokens"])
-	result.CacheReadKnown = usage["cache_read_input_tokens"] != nil
-	result.CacheWriteTokens = asInt(usage["cache_creation_input_tokens"])
-	result.CacheWriteKnown = usage["cache_creation_input_tokens"] != nil
-	result.CacheWriteLongTokens = asInt(asObject(usage["cache_creation"])["ephemeral_1h_input_tokens"])
-	result.InputTokens = asInt(usage["input_tokens"]) + result.CachedTokens + result.CacheWriteTokens
-	result.OutputTokens = asInt(usage["output_tokens"])
+	readUsage(&result, data, usageAnthropic)
 
 	return result, nil
 }

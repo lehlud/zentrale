@@ -122,7 +122,7 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		} else if errors.Is(cause, errProviderIdle) && !IsCyberPolicyError(failure) {
 			failure = errProviderIdle
 		}
-		observeAttempt(ctx, "websocket", started, sent, status, data, failure)
+		observeAttempt(ctx, "websocket", usageResponses, started, sent, status, data, failure)
 		if failure == nil {
 			socket.options = optionsHash
 			socket.responseID = asString(data["id"])

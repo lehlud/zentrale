@@ -104,12 +104,7 @@ func (client *HTTPClient) gemini(ctx context.Context, request Request) (Result, 
 		}
 	}
 
-	usage := asObject(data["usageMetadata"])
-	result.UsageKnown = usage["promptTokenCount"] != nil && usage["candidatesTokenCount"] != nil
-	result.InputTokens = asInt(usage["promptTokenCount"])
-	result.OutputTokens = asInt(usage["candidatesTokenCount"]) + asInt(usage["thoughtsTokenCount"])
-	result.CachedTokens = asInt(usage["cachedContentTokenCount"])
-	result.CacheReadKnown = usage["cachedContentTokenCount"] != nil
+	readUsage(&result, data, usageGemini)
 
 	return result, nil
 }

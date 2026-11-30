@@ -14,31 +14,13 @@ func WithAttemptObserver(ctx context.Context, observer func(domain.InferenceAtte
 	return context.WithValue(ctx, attemptObserverKey{}, observer)
 }
 
-func observeAttempt(ctx context.Context, transport string, started time.Time, sent, status int, result map[string]any, failure error) {
+func observeAttempt(ctx context.Context, transport string, format usageFormat, started time.Time, sent, status int, result map[string]any, failure error) {
 	observer, _ := ctx.Value(attemptObserverKey{}).(func(domain.InferenceAttempt))
 	if observer == nil {
 		return
 	}
 	usage := Result{}
-	readResponsesUsage(&usage, result["usage"])
-	raw := asObject(result["usage"])
-	if raw["cache_read_input_tokens"] != nil || raw["cache_creation_input_tokens"] != nil {
-		usage.CachedTokens = asInt(raw["cache_read_input_tokens"])
-		usage.InputTokens += usage.CachedTokens + asInt(raw["cache_creation_input_tokens"])
-		usage.CacheReadKnown = raw["cache_read_input_tokens"] != nil
-	}
-	if raw["prompt_tokens"] != nil {
-		usage.InputTokens, usage.OutputTokens = asInt(raw["prompt_tokens"]), asInt(raw["completion_tokens"])
-		usage.UsageKnown = raw["completion_tokens"] != nil
-		details := asObject(raw["prompt_tokens_details"])
-		usage.CachedTokens, usage.CacheReadKnown = asInt(details["cached_tokens"]), details["cached_tokens"] != nil
-	}
-	if raw := asObject(result["usageMetadata"]); raw["promptTokenCount"] != nil {
-		usage.InputTokens = asInt(raw["promptTokenCount"])
-		usage.OutputTokens = asInt(raw["candidatesTokenCount"]) + asInt(raw["thoughtsTokenCount"])
-		usage.UsageKnown = raw["candidatesTokenCount"] != nil
-		usage.CachedTokens, usage.CacheReadKnown = asInt(raw["cachedContentTokenCount"]), raw["cachedContentTokenCount"] != nil
-	}
+	readUsage(&usage, result, format)
 	observer(domain.InferenceAttempt{
 		Transport: transport, DurationMillis: int(time.Since(started).Milliseconds()), SentBytes: sent,
 		Status: status, Outcome: attemptOutcome(failure), InputTokens: usage.InputTokens,

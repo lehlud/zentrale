@@ -62,7 +62,7 @@ func (client *HTTPClient) Compact(ctx context.Context, request Request) (Result,
 	}
 
 	result := Result{Wire: encodeWire(output)}
-	readResponsesUsage(&result, data["usage"])
+	readUsage(&result, data, usageResponses)
 
 	return result, nil
 }

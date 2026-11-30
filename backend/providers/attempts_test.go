@@ -3,9 +3,10 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"github.com/lehlud/zentrale/domain"
 	"testing"
 	"time"
+
+	"github.com/lehlud/zentrale/domain"
 )
 
 func TestAttemptUsageKeepsProviderTokenSemantics(t *testing.T) {
@@ -25,7 +26,7 @@ func TestAttemptUsageKeepsProviderTokenSemantics(t *testing.T) {
 			if err := json.Unmarshal([]byte(encodeWire(test.body)), &body); err != nil {
 				t.Fatal(err)
 			}
-			observeAttempt(ctx, "http", time.Now(), 100, 200, body, nil)
+			observeAttempt(ctx, "http", streamRequest{kind: test.name}.usageFormat(), time.Now(), 100, 200, body, nil)
 			if !attempt.TokensKnown || !attempt.CacheReadKnown || attempt.InputTokens != test.input || attempt.OutputTokens != test.output || attempt.CachedTokens != test.cached {
 				t.Fatal(attempt)
 			}

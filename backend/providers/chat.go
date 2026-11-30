@@ -110,20 +110,7 @@ func (client *HTTPClient) chat(ctx context.Context, request Request) (Result, er
 		})
 	}
 
-	usage := asObject(data["usage"])
-	result.UsageKnown = usage["prompt_tokens"] != nil && usage["completion_tokens"] != nil
-	result.InputTokens = asInt(usage["prompt_tokens"])
-	result.OutputTokens = asInt(usage["completion_tokens"])
-	details := asObject(usage["prompt_tokens_details"])
-	result.CachedTokens = asInt(details["cached_tokens"])
-	result.CacheReadKnown = details["cached_tokens"] != nil
-	result.CacheWriteTokens = asInt(details["cache_write_tokens"])
-	result.CacheWriteKnown = details["cache_write_tokens"] != nil
-	result.CacheWriteLongTokens = asInt(asObject(details["cache_write_tokens_details"])["ttl_12h_tokens"])
-
-	if cost, ok := usage["cost"].(float64); ok {
-		result.Cost = &cost
-	}
+	readUsage(&result, data, usageChat)
 
 	return result, nil
 }

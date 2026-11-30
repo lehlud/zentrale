@@ -135,24 +135,7 @@ func (client *HTTPClient) responses(ctx context.Context, request Request) (Resul
 		}
 	}
 
-	readResponsesUsage(&result, data["usage"])
+	readUsage(&result, data, usageResponses)
 
 	return result, nil
-}
-
-// Cache reads and writes are disjoint subsets of input_tokens. Keep missing
-// metadata distinct from an explicitly reported zero, including on compaction.
-func readResponsesUsage(result *Result, value any) {
-	usage := asObject(value)
-	result.UsageKnown = usage["input_tokens"] != nil && usage["output_tokens"] != nil
-	result.InputTokens = asInt(usage["input_tokens"])
-	result.OutputTokens = asInt(usage["output_tokens"])
-
-	details := asObject(usage["input_tokens_details"])
-	result.CachedTokens = asInt(details["cached_tokens"])
-	result.CacheReadKnown = details["cached_tokens"] != nil
-
-	result.CacheWriteTokens = asInt(details["cache_write_tokens"])
-	result.CacheWriteKnown = details["cache_write_tokens"] != nil
-	result.CacheWriteLongTokens = asInt(asObject(details["cache_write_tokens_details"])["ttl_12h_tokens"])
 }
