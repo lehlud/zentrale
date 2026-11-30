@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	recentProjectMessageLimit = 24
-	recentProjectTokenLimit   = 12_000
+	recentProjectMessageLimit  = 24
+	recentProjectTokenLimit    = 12_000
+	maximumRecentProjectTokens = 48_000
 )
 
 // Project agents see current state and a bounded live tail. Older observations
@@ -38,12 +39,16 @@ func recentProjectContext(
 
 	budget := window*70/100 - overhead
 	stateCost := estimatedMessageTokens(state) + estimatedMessageTokens(native)
+	// Several tool results can each use thousands of tokens. On models with
+	// room for them, keep more consecutive rounds before rotating the tail.
+	recentBudget := min(max(recentProjectTokenLimit, window/8), maximumRecentProjectTokens, budget-stateCost)
+
 	start = max(start, len(history)-recentProjectMessageLimit)
 	tail := modelHistory(history[start:], window)
 	for skip := range len(tail) + 1 {
 		recent := restoreConversationBoundary(tail[skip:])
 		recentCost := estimatedMessageTokens(recent)
-		if recentCost > min(recentProjectTokenLimit, budget-stateCost) {
+		if recentCost > recentBudget {
 			continue
 		}
 

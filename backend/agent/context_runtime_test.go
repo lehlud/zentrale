@@ -122,6 +122,33 @@ func TestProjectContextKeepsNotesAndRecentToolResultsWithSelectiveHistory(t *tes
 	}
 }
 
+func TestProjectContextKeepsConsecutiveLargeToolResultsOnLargeModels(t *testing.T) {
+	agent := domain.Agent{ID: "agent", Role: "main"}
+	instruction := domain.Message{ID: "original", Role: "user", Content: "Resolve the project issue."}
+	history := []domain.Message{instruction, {Role: "assistant", Content: "Older observation."}}
+	outputSizes := []int{8000, 13000, 6400, 16000, 4800, 10400, 7200, 11600, 15900, 7300, 8200, 11000}
+	for index, size := range outputSizes {
+		id := fmt.Sprintf("read-%d", index)
+		call := responseCalls(providers.Call{ID: id, Name: "read_file", Arguments: map[string]any{"path": "source.go"}})
+		history = append(history,
+			domain.Message{Role: "assistant", Wire: call.Wire},
+			domain.Message{Role: "tool", CallID: id, ToolName: "read_file", Content: strings.Repeat("x", size)},
+		)
+	}
+	const window, overhead = 1_000_000, 8_000
+	messages, err := recentProjectContext(agent, history, 0, nil, "", window, overhead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1+len(outputSizes)*2 || !reflect.DeepEqual(messages[0], instruction) ||
+		!reflect.DeepEqual(messages[1:], history[2:]) {
+		t.Fatalf("expected the original instruction and all %d recent call/result pairs, got %d messages", len(outputSizes), len(messages))
+	}
+	if estimatedMessageTokens(messages) > maximumRecentProjectTokens || estimatedMessageTokens(messages)+overhead > window*70/100 {
+		t.Fatal("recent tool results exceeded the prompt budget")
+	}
+}
+
 func TestProjectContextKeepsParentAssignmentOutsideTheRecentWindow(t *testing.T) {
 	worker := domain.Agent{ID: "worker", Role: "subagent"}
 	assignment := domain.Message{ID: "assignment", AgentID: worker.ID, Role: "event", Content: JSON(map[string]any{
