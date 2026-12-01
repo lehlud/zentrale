@@ -30,7 +30,7 @@ func (s *Service) SaveAccount(actorID string, user domain.User, password, oidcSu
 	if user.Name == "" {
 		user.Name = user.Username
 	}
-	if len(user.Name) > 256 || strings.IndexFunc(user.Name, unicode.IsControl) != -1 {
+	if !validDisplayName(user.Name) {
 		return domain.User{}, errors.New("invalid display name")
 	}
 	if user.Role == "" {
@@ -88,4 +88,43 @@ func (s *Service) SaveAccount(actorID string, user domain.User, password, oidcSu
 		err = s.Store.UpdateAccount(account, account.Disabled || password != "")
 	}
 	return account.User, err
+}
+
+func validDisplayName(name string) bool {
+	return len(name) <= 256 && strings.IndexFunc(name, unicode.IsControl) == -1
+}
+
+func oidcDisplayName(name, username, fallback string) string {
+	for _, value := range []string{name, username} {
+		value = strings.TrimSpace(value)
+		if value != "" && validDisplayName(value) {
+			return value
+		}
+	}
+	return fallback
+}
+
+func (s *Service) registerOIDCAccount(issuer, subject, username, name string) (datastore.Account, error) {
+	adminUsername, err := NormalizeUsername(username)
+	if err != nil {
+		adminUsername = DefaultUsername
+	}
+	account := initialAccount(adminUsername, "")
+	account.Name = oidcDisplayName(name, "", adminUsername)
+	account.OIDCIssuer, account.OIDCSubject = issuer, subject
+
+	created, err := s.Store.BootstrapAccount(account, "")
+	if err != nil || created {
+		return account, err
+	}
+
+	// File shares can use the local username as an external account name.
+	// OIDC profile claims alone do not establish that mapping.
+	id := strings.ToLower(rand.Text())
+	localUsername := "oidc-" + id
+	account.User = domain.User{
+		ID: "user-" + id, Username: localUsername,
+		Name: oidcDisplayName(name, username, localUsername), Role: domain.RoleUser,
+	}
+	return s.Store.RegisterOIDCAccount(account)
 }

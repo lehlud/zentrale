@@ -302,27 +302,9 @@ func (s *Service) LoginOIDC(issuer, subject, username, name string) (string, err
 
 	account, err := s.Store.OIDCAccount(issuer, subject)
 	if errors.Is(err, sql.ErrNoRows) {
-		username, err = NormalizeUsername(username)
-		if err != nil {
-			username = DefaultUsername
-		}
-
-		account = initialAccount(username, "")
-		if strings.TrimSpace(name) != "" {
-			account.Name = strings.TrimSpace(name)
-		}
-		account.OIDCIssuer, account.OIDCSubject = issuer, subject
-		created, err := s.Store.BootstrapAccount(account, "")
-		if err != nil {
-			return "", err
-		}
-		if !created {
-			account, err = s.Store.OIDCAccount(issuer, subject)
-			if err != nil {
-				return "", errors.New("this OpenID Connect identity has no account")
-			}
-		}
-	} else if err != nil {
+		account, err = s.registerOIDCAccount(issuer, subject, username, name)
+	}
+	if err != nil {
 		return "", err
 	}
 	if account.Disabled {

@@ -112,6 +112,20 @@ func (instance *Instance) InsertAccount(account Account) error {
 	return err
 }
 
+// RegisterOIDCAccount allows concurrent first logins to reuse the same user.
+// The initial administrator establishes the authentication mode and issuer.
+func (instance *Instance) RegisterOIDCAccount(account Account) (Account, error) {
+	_, err := instance.db.Exec(`INSERT INTO users (`+accountColumns+`)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?
+		WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND oidc_issuer=? AND oidc_issuer<>'')
+		ON CONFLICT(oidc_issuer,oidc_subject) WHERE oidc_issuer<>'' DO NOTHING`,
+		append(accountValues(account), domain.InitialUserID, account.OIDCIssuer)...)
+	if err != nil {
+		return Account{}, err
+	}
+	return instance.OIDCAccount(account.OIDCIssuer, account.OIDCSubject)
+}
+
 // UpdateAccount keeps the initial administrator available and revokes existing
 // sessions when an account can no longer authenticate with the same credentials.
 func (instance *Instance) UpdateAccount(account Account, revoke bool) error {

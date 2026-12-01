@@ -58,7 +58,7 @@ func (server *Server) registerOIDC(e *echo.Echo) {
 
 		token, err := server.Auth.LoginOIDC(identity.Issuer, identity.Subject, identity.PreferredUsername, identity.Name)
 		if err != nil {
-			return request.String(http.StatusForbidden, "No active Zentrale account for this OpenID Connect identity. Contact your administrator.")
+			return request.String(http.StatusForbidden, "This OpenID Connect identity could not sign in to Zentrale. Contact your administrator.")
 		}
 
 		server.setSessionCookie(request, token)

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,11 @@ func TestFirstOIDCIdentityOwnsInitialAccount(t *testing.T) {
 	if _, err := service.Login("local password", "client"); err == nil {
 		t.Fatal("allowed password login in OIDC mode")
 	}
+	otherIssuer := "https://other.example.org"
+	other, err := NewWithIssuer(store, "", otherIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
 	token, err := service.LoginOIDC(issuer, "stable-subject", "Alice", "Alice Admin")
 	if err != nil {
 		t.Fatal(err)
@@ -122,10 +128,91 @@ func TestFirstOIDCIdentityOwnsInitialAccount(t *testing.T) {
 	if !ok || !admin.IsAdmin() || admin.Username != "alice" {
 		t.Fatalf("unexpected initial OIDC principal: %+v", admin)
 	}
-	if _, err := service.LoginOIDC(issuer, "different-subject", "Alice", "Alice Admin"); err == nil {
-		t.Fatal("matched an account by mutable username")
+	if _, err := other.LoginOIDC(otherIssuer, "different-subject", "Alice", "Alice Admin"); err == nil {
+		t.Fatal("registered an account from an issuer other than the initial administrator's issuer")
 	}
-	if _, err := service.LoginOIDC(issuer, "stable-subject", "new-name", "Alice Admin"); err != nil {
+	memberToken, err := service.LoginOIDC(issuer, "different-subject", "Alice", "Alice Example")
+	if err != nil {
 		t.Fatal(err)
+	}
+	member, ok := service.User(memberToken)
+	if !ok || member.Role != domain.RoleUser || member.CanCreateProjects || member.ID == admin.ID ||
+		member.Username == admin.Username || member.Name != "Alice Example" {
+		t.Fatalf("unexpected automatically registered account: %+v", member)
+	}
+	if _, err := NormalizeUsername(member.Username); err != nil {
+		t.Fatal(err)
+	}
+	repeat, err := service.LoginOIDC(issuer, "different-subject", "changed-preferred-name", "Changed Name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current, ok := service.User(repeat); !ok || current != member {
+		t.Fatalf("changed claims changed the enrolled account: %+v", current)
+	}
+	if token, err := service.LoginOIDC(issuer, "stable-subject", "new-name", "Alice Admin"); err != nil || !service.Valid(token) {
+		t.Fatal(err)
+	}
+
+	member.Disabled = true
+	if _, err := service.SaveAccount(admin.ID, member, "", ""); err != nil || service.Valid(memberToken) {
+		t.Fatalf("disabling a registered account did not revoke its session: %v", err)
+	}
+	if _, err := service.LoginOIDC(issuer, "different-subject", "Alice", "Alice Example"); err == nil {
+		t.Fatal("a disabled identity registered again")
+	}
+}
+
+func TestConcurrentOIDCFirstLoginsReuseAccounts(t *testing.T) {
+	store, err := datastore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	const issuer = "https://login.example.org"
+	services := make([]*Service, 6)
+	for i := range services {
+		services[i], err = NewWithIssuer(store, "", issuer)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	type result struct {
+		subject string
+		user    domain.User
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, len(services))
+	for i, service := range services {
+		go func() {
+			<-start
+			subject := fmt.Sprintf("subject-%d", i%2)
+			token, err := service.LoginOIDC(issuer, subject, "", "")
+			user, ok := service.User(token)
+			if err == nil && !ok {
+				err = fmt.Errorf("session for %s is invalid", subject)
+			}
+			results <- result{subject, user, err}
+		}()
+	}
+	close(start)
+
+	accounts := map[string]domain.User{}
+	for range services {
+		result := <-results
+		if result.err != nil {
+			t.Error(result.err)
+			continue
+		}
+		if previous, found := accounts[result.subject]; found && previous != result.user {
+			t.Errorf("different accounts for %s", result.subject)
+		}
+		accounts[result.subject] = result.user
+	}
+	users, err := store.Users()
+	if err != nil || len(users) != 2 || len(accounts) != 2 || users[0].IsAdmin() == users[1].IsAdmin() {
+		t.Fatalf("expected one administrator and one regular account: %+v (%v)", users, err)
 	}
 }
