@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -32,21 +33,59 @@ func TestGoalReviewContextRetainsCallsWithoutProviderReplayData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := engine.appendMessage(record.ID, "tool", `{"result":"ACTUAL_FILE_EVIDENCE"}`, "", "proof-call", "read_file"); err != nil {
+	toolResult := JSON(map[string]any{"result": strings.Repeat("ACTUAL_FILE_EVIDENCE ", 400)})
+	if err := engine.appendMessage(record.ID, "tool", toolResult, "", "proof-call", "read_file"); err != nil {
 		t.Fatal(err)
 	}
 
 	candidate := domain.Message{ID: "candidate", Content: "Ready for review", Wire: wire}
-	value, err := engine.goalReviewContext(record, domain.Goal{Objective: "Verify proof.txt"}, candidate)
+	value, err := engine.goalReviewContext(t.Context(), record, domain.Goal{Objective: "Verify proof.txt"}, candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	context := JSON(value)
+	rows := value["recentHistory"].([]map[string]any)
+	var preview struct {
+		ReadMore struct {
+			Action    string
+			Arguments map[string]any
+		}
+	}
+	if err := decode(rows[1]["content"].(string), &preview); err != nil || preview.ReadMore.Action != "history" {
+		t.Fatalf("tool result has no readable history reference: %v", err)
+	}
+	page, err := engine.Inspect(t.Context(), record, preview.ReadMore.Action, preview.ReadMore.Arguments)
+	if err != nil || !strings.Contains(JSON(page), "ACTUAL_FILE_EVIDENCE") {
+		t.Fatalf("the reviewer could not recover the bounded tool result: %v", err)
+	}
 	if strings.Contains(context, "OPAQUE_PROVIDER_REPLAY") ||
 		!strings.Contains(context, "proof.txt") ||
 		!strings.Contains(context, "ACTUAL_FILE_EVIDENCE") {
 		t.Fatal("review context lost evidence or duplicated provider replay", context)
+	}
+}
+
+func TestGoalReviewBoundsEvidenceAndSendsTheCandidateOnce(t *testing.T) {
+	engine, agent := testEngine(t, nil)
+	for index := range 12 {
+		content := JSON(map[string]any{"result": fmt.Sprint(index) + strings.Repeat(" source evidence", 360)})
+		if err := engine.appendMessage(agent.ID, "tool", content, "", fmt.Sprint(index), "exec_command"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	candidate := domain.Message{ID: "candidate-message", AgentID: agent.ID, Role: "assistant", Content: "Proposed final answer."}
+	if err := engine.persistMessage(candidate, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	view, err := engine.goalReviewContext(t.Context(), agent, domain.Goal{}, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := view["recentHistory"].([]map[string]any)
+	if len(evidence) == 0 || len(JSON(evidence)) > goalReviewHistoryBytes || evidence[len(evidence)-1]["callId"] != "11" ||
+		strings.Count(JSON(view), candidate.Content) != 1 {
+		t.Fatal("goal-review projection lost recent evidence or exceeded its optional history budget")
 	}
 }
 

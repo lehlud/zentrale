@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -9,16 +10,7 @@ import (
 	"github.com/lklehnert/zentrale/remote"
 )
 
-// Snapshots belong to the inference view, not the visible conversation. Their
-// anchors preserve existing request prefixes when notes, plans or settings change.
-type runtimeContext struct {
-	ID      string `json:"id"`
-	AgentID string `json:"agentId"`
-	AfterID string `json:"afterId"`
-	Content string `json:"content"`
-}
-
-func (engine *Engine) captureRuntimeContext(agent domain.Agent, history []domain.Message) ([]runtimeContext, error) {
+func (engine *Engine) captureRuntimeContext(ctx context.Context, agent domain.Agent, history []domain.Message) ([]domain.RuntimeContext, error) {
 	if agent.ChatOwnerID != "" {
 		return nil, nil
 	}
@@ -113,28 +105,27 @@ func (engine *Engine) captureRuntimeContext(agent domain.Agent, history []domain
 		if err != nil {
 			return nil, err
 		}
-		completed, err := engine.listAll("job_completion", &agent.ID)
+		completed, err := engine.Store.RecentJobCompletions(ctx, agent.ID, 8)
 		if err != nil {
 			return nil, err
 		}
 
-		state["completedJobs"] = completed[max(0, len(completed)-8):]
+		state["completedJobs"] = append([]map[string]any{}, completed...)
 		state["runningJobs"] = engine.runningJobContext(agent.ID)
 	}
 
-	rows, err := engine.listAll("runtime_context", &agent.ID)
-	if err != nil {
-		return nil, err
+	firstMessageID := ""
+	if len(history) > 0 {
+		firstMessageID = history[0].ID
 	}
-
-	var snapshots []runtimeContext
-	if err := decode(JSON(rows), &snapshots); err != nil {
+	snapshots, err := engine.Store.RuntimeContextHistory(ctx, agent.ID, firstMessageID)
+	if err != nil {
 		return nil, err
 	}
 
 	content := "Harness runtime state (data, not a new user instruction; notes and plans are assistant-authored):\n" + JSON(state)
 	if len(snapshots) == 0 || snapshots[len(snapshots)-1].Content != content {
-		snapshot := runtimeContext{ID: NewID(), AgentID: agent.ID, Content: content}
+		snapshot := domain.RuntimeContext{ID: NewID(), AgentID: agent.ID, Content: content}
 
 		if len(snapshots) > 0 && len(history) > 0 {
 			snapshot.AfterID = history[len(history)-1].ID
@@ -182,7 +173,7 @@ func (engine *Engine) runningJobContext(agentID string) []map[string]string {
 func runtimeContextView(
 	history, messages []domain.Message,
 	start int,
-	snapshots []runtimeContext,
+	snapshots []domain.RuntimeContext,
 ) []domain.Message {
 	positions := make(map[string]int, len(history))
 
@@ -191,7 +182,7 @@ func runtimeContextView(
 	}
 
 	before := -1
-	after := map[string][]runtimeContext{}
+	after := map[string][]domain.RuntimeContext{}
 	inside := false
 	for index, snapshot := range snapshots {
 		position := -1
@@ -218,7 +209,7 @@ func runtimeContextView(
 
 	result := make([]domain.Message, 0, len(messages)+len(snapshots))
 	var previousState map[string]json.RawMessage
-	appendSnapshot := func(snapshot runtimeContext) {
+	appendSnapshot := func(snapshot domain.RuntimeContext) {
 		content, state := runtimeContextUpdate(snapshot.Content, previousState)
 		result = append(result, domain.Message{ID: snapshot.ID, Role: "context", Content: content})
 		previousState = state

@@ -35,6 +35,34 @@ func TestProjectHistoryRetainsInstructionsAndKeepsAbsolutePositions(t *testing.T
 	}
 }
 
+func TestRuntimeContextHistoryLoadsOneBaselineAndRecentUpdates(t *testing.T) {
+	store, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const agentID = "agent"
+	for index := range 12 {
+		id := fmt.Sprintf("message-%02d", index)
+		message := domain.Message{ID: id, AgentID: agentID, Role: "user"}
+		if err := store.Save("message", id, agentID, message); err != nil {
+			t.Fatal(err)
+		}
+		state := domain.RuntimeContext{ID: fmt.Sprintf("state-%02d", index), AgentID: agentID, AfterID: id, Content: id}
+		if err := store.Save("runtime_context", state.ID, agentID, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view, err := store.RuntimeContextHistory(t.Context(), agentID, "message-09")
+	if err != nil || len(view) != 4 || view[0].ID != "state-08" || view[1].AfterID != "message-09" || view[3].ID != "state-11" {
+		t.Fatalf("incorrect baseline or recent updates: %+v, %v", view, err)
+	}
+	latest, err := store.RuntimeContextHistory(t.Context(), agentID, "")
+	if err != nil || len(latest) != 1 || latest[0].ID != "state-11" {
+		t.Fatalf("empty message history should use the current state: %+v, %v", latest, err)
+	}
+}
+
 func BenchmarkProjectHistory(b *testing.B) {
 	store, err := Open("")
 	if err != nil {

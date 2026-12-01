@@ -41,7 +41,7 @@ func (engine *Engine) prepareProjectContext(ctx context.Context, agent domain.Ag
 	if err != nil {
 		return agent, nil, err
 	}
-	snapshots, err := engine.captureRuntimeContext(agent, transcript.Recent)
+	snapshots, err := engine.captureRuntimeContext(ctx, agent, transcript.Recent)
 	if err != nil {
 		return agent, nil, err
 	}
@@ -61,7 +61,7 @@ func recentProjectContext(
 	agent domain.Agent,
 	history []domain.Message,
 	start int,
-	snapshots []runtimeContext,
+	snapshots []domain.RuntimeContext,
 	nativeWire string,
 	window, overhead, offset int,
 	prompt *projectPrompt,

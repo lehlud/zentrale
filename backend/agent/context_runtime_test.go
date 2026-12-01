@@ -159,7 +159,7 @@ func TestProjectContextKeepsToolResultsTogetherAcrossRuntimeUpdates(t *testing.T
 		{ID: "page-one", Role: "tool", CallID: "first", Content: "First result"},
 		{ID: "page-two", Role: "tool", CallID: "second", Content: "Second result"},
 	}
-	snapshots := []runtimeContext{{ID: "update", AfterID: "page-one", Content: "Updated notes"}}
+	snapshots := []domain.RuntimeContext{{ID: "update", AfterID: "page-one", Content: "Updated notes"}}
 	view, err := recentProjectContext(domain.Agent{}, history, 0, snapshots, "", 128_000, 1_000, 0, nil)
 	if err != nil || len(view) != 4 || view[1].CallID != "first" || view[2].CallID != "second" || view[3].Content != "Updated notes" {
 		t.Fatalf("runtime update split a native tool result batch: %v, %v", view, err)
@@ -377,7 +377,7 @@ func TestReviewerLoadsRecentGroupsAndPreservesTheAuditBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for group := range reviewHistoryGroups + 8 {
+	for group := range 24 {
 		content := JSON(map[string]any{
 			"mainAgentId": record.ID, "action": "exec",
 			"arguments":        map[string]any{"command": fmt.Sprintf("review-group-%d-marker", group)},
@@ -390,14 +390,14 @@ func TestReviewerLoadsRecentGroupsAndPreservesTheAuditBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	history, offset, err := engine.Store.ReviewHistory(context.Background(), approver.ID, reviewHistoryGroups)
-	if err != nil || offset != 16 || len(history) != reviewHistoryGroups*2 || history[0].Role != "event" {
+	history, offset, err := engine.Store.ReviewHistory(t.Context(), approver.ID, 1)
+	if err != nil || offset != 46 || len(history) != 2 || history[0].Role != "event" {
 		t.Fatalf("review window has offset %d, %d messages: %v", offset, len(history), err)
 	}
 
 	// Rotation stores an absolute boundary, which must not become relative to
 	// the shorter window. The new review still needs the original instructions.
-	approver.ContextStart = offset + 4
+	approver.ContextStart = offset
 	if err := engine.saveAgentContext(approver); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestReviewerLoadsRecentGroupsAndPreservesTheAuditBoundary(t *testing.T) {
 	prepared, messages, err := engine.prepareContext(context.Background(), approver, configuration, false)
 	view := JSON(messages)
 	if err != nil || prepared.ContextStart != approver.ContextStart ||
-		strings.Contains(view, "review-group-9-marker") || !strings.Contains(view, "review-group-10-marker") ||
+		strings.Contains(view, "review-group-22-marker") || !strings.Contains(view, "review-group-23-marker") ||
 		!strings.Contains(view, "Preserve original user restrictions.") {
 		t.Fatalf("review window did not respect the saved boundary: %v", err)
 	}
@@ -630,7 +630,7 @@ func TestProviderSwitchPreservesAnExplicitlyClearedContext(t *testing.T) {
 
 func TestRuntimeStateSurvivesAnOmittedHistoryAnchor(t *testing.T) {
 	history := []domain.Message{{ID: "one"}, {ID: "omitted"}, {ID: "current"}}
-	snapshots := []runtimeContext{
+	snapshots := []domain.RuntimeContext{
 		{
 			ID:      "initial",
 			Content: "initial notes",

@@ -237,7 +237,7 @@ func TestBackgroundCompletionIsContextDataAndNeverRestartsIdleAgent(t *testing.T
 		t.Fatal(finished, err)
 	}
 
-	contexts, err := engine.captureRuntimeContext(record, nil)
+	contexts, err := engine.captureRuntimeContext(t.Context(), record, nil)
 	if err != nil || len(contexts) == 0 || !strings.Contains(contexts[len(contexts)-1].Content, id) {
 		t.Fatal(contexts, err)
 	}

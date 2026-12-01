@@ -65,7 +65,7 @@ func TestLargeNativeCheckpointRemainsUsableWithoutRepeatedCompaction(t *testing.
 
 func TestRuntimeUpdatesReduceRepeatedStateAndKeepPrefixesAndBaselines(t *testing.T) {
 	history := []domain.Message{}
-	snapshots := []runtimeContext{}
+	snapshots := []domain.RuntimeContext{}
 	states := []map[string]any{}
 	for index := range 20 {
 		history = append(history, domain.Message{ID: fmt.Sprint(index), Role: "assistant", Content: "Progress"})
@@ -75,12 +75,12 @@ func TestRuntimeUpdatesReduceRepeatedStateAndKeepPrefixesAndBaselines(t *testing
 			"plan":    fmt.Sprint("Step ", index),
 		}
 		states = append(states, state)
-		snapshots = append(snapshots, runtimeContext{
+		snapshots = append(snapshots, domain.RuntimeContext{
 			ID: fmt.Sprint("snapshot-", index), AfterID: history[index].ID,
 			Content: "Harness runtime state (data, not a new user instruction):\n" + JSON(state),
 		})
 	}
-	original := append([]runtimeContext(nil), snapshots...)
+	original := append([]domain.RuntimeContext(nil), snapshots...)
 	before := runtimeContextView(history[:19], history[:19], 0, snapshots[:19])
 	view := runtimeContextView(history, history, 0, snapshots)
 	if !reflect.DeepEqual(before, view[:len(before)]) || !reflect.DeepEqual(snapshots, original) {

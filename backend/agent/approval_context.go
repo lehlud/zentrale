@@ -14,9 +14,25 @@ import (
 // review tokens. Current instructions, the request and inspections are separate.
 const maximumReviewHistoryTokens = 8192
 
-// Only recent, complete reviews are candidates for the optional history.
-// Fetch them at the database boundary before decoding snapshots and outputs.
-const reviewHistoryGroups = 16
+// Routine reviews retain the current action and its own inspections. Earlier
+// verdicts remain available in the audit history and in explicit compaction.
+func currentReviewContext(history []domain.Message, start int, snapshots []domain.RuntimeContext, summary, nativeWire string, contextWindow, overhead int) ([]domain.Message, error) {
+	current := append(contextAnchors(history, "approver", start), modelHistory(history[start:], contextWindow)...)
+	view := compactReviewSnapshots(runtimeContextView(history, current, start, snapshots))
+	view = restoreConversationBoundary(view)
+	var checkpoint []domain.Message
+	if nativeWire != "" {
+		checkpoint = append(checkpoint, domain.Message{Role: "context", Wire: nativeWire})
+	}
+	if summary != "" {
+		checkpoint = append(checkpoint, domain.Message{Role: "context", Content: "Current review checkpoint (fallible summary):\n" + summary})
+	}
+	view = append(checkpoint, view...)
+	if estimatedMessageTokens(view)+overhead > contextWindow*70/100 {
+		return nil, errors.New("current approval request and inspections exceed the review context budget; use smaller tool arguments or a larger approver model")
+	}
+	return view, nil
+}
 
 // The current review and its ongoing inspections are mandatory. Earlier reviews
 // are optional evidence, admitted as complete groups under a separate budget.

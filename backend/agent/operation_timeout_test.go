@@ -114,7 +114,8 @@ func TestApprovalModelSwitchReviewsCurrentActionWithoutSummarizingHistory(t *tes
 	if _, _, err := engine.prepareContext(ctx, approver, previous, false); err != nil {
 		t.Fatal(err)
 	}
-	for index := range reviewHistoryGroups + 2 {
+	const earlierReviews = 18
+	for index := range earlierReviews {
 		action := "prior review"
 		if index == 0 {
 			action = "oldest review group"
@@ -139,7 +140,7 @@ func TestApprovalModelSwitchReviewsCurrentActionWithoutSummarizingHistory(t *tes
 		t.Fatalf("expected a fresh decision after the requested inspection, got %d calls: %v", calls, err)
 	}
 	var scope domain.InferenceScope
-	if err := engine.Store.Load("inference_scope", approver.ID, &scope); err != nil || scope.WireStart != 2*(reviewHistoryGroups+2)+1 {
+	if err := engine.Store.Load("inference_scope", approver.ID, &scope); err != nil || scope.WireStart != 2*earlierReviews+1 {
 		t.Fatalf("review cut did not use absolute transcript positions: %+v, %v", scope, err)
 	}
 }

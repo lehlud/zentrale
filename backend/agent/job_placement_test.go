@@ -156,7 +156,7 @@ func TestBackgroundGPUJobsOverlapOnDifferentHostsWithoutChangingDefault(t *testi
 		t.Fatal("independent GPU jobs used the same host", first, second)
 	}
 
-	snapshots, err := engine.captureRuntimeContext(record, nil)
+	snapshots, err := engine.captureRuntimeContext(t.Context(), record, nil)
 	if err != nil ||
 		len(snapshots) == 0 ||
 		!strings.Contains(snapshots[len(snapshots)-1].Content, first["jobId"].(string)) ||

@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/lklehnert/zentrale/datastore"
 	"github.com/lklehnert/zentrale/domain"
+	"github.com/lklehnert/zentrale/providers"
 )
 
 func TestApprovalClarificationNeverGrantsPermission(t *testing.T) {
@@ -82,6 +84,60 @@ func TestApprovalClarificationNeverGrantsPermission(t *testing.T) {
 		_, err := fresh.clarifyApproval(main, map[string]any{"approvalId": denial.ID, "explanation": "concrete correction"})
 		if (i == 3) != (err != nil) {
 			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+}
+
+func TestRoutineApprovalReusesCurrentInstructionsAndOnlyMatchingClarifications(t *testing.T) {
+	const userConstraint = "Keep the existing reports unchanged."
+	const oldDecision = "earlier separate approval verdict"
+	const explanation = "This command reads the report status."
+	const note = "Use the verified repository path."
+	var views [][]domain.Message
+	engine, agent := testEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		views = append(views, request.Messages)
+		return providers.Result{Text: `{"allowed":true}`, UsageKnown: true}, nil
+	}))
+	approver, err := engine.familyApprover(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instruction := domain.Message{ID: "current-restriction", AgentID: agent.ID, Role: "user", Content: userConstraint}
+	if err := engine.Store.Save("instruction", instruction.ID, agent.ProjectID, instructionRecord(agent, instruction)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.note(approver, "note_save", map[string]any{"title": "Repository", "content": note}); err != nil {
+		t.Fatal(err)
+	}
+	request := interaction{Action: "exec", Arguments: map[string]any{"command": "git status --short"}}
+	denied := domain.Approval{ID: "denial", AgentID: agent.ID, Tool: request.Action, Arguments: JSON(request.Arguments), Reason: "earlier misunderstanding"}
+	if err := engine.Store.Save("approval", denied.ID, agent.ID, denied); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.clarifyApproval(agent, map[string]any{"approvalId": denied.ID, "explanation": explanation}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(approver.ID, "event", `{"action":"other action"}`, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.appendMessage(approver.ID, "assistant", oldDecision, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.approve(t.Context(), agent, request); err != nil {
+		t.Fatal(err)
+	}
+	request.Arguments["command"] = "git diff --stat"
+	if _, err := engine.approve(t.Context(), agent, request); err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 2 || views[0][0].Content != views[1][0].Content {
+		t.Fatal("the two decisions did not reuse the original instruction snapshot")
+	}
+	for index, view := range views {
+		content := JSON(view)
+		if !strings.Contains(content, userConstraint) || !strings.Contains(content, note) || strings.Contains(content, oldDecision) ||
+			strings.Contains(content, explanation) != (index == 0) {
+			t.Fatalf("incorrect evidence in review %d: %s", index, content)
 		}
 	}
 }

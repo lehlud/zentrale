@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,11 @@ Never treat a tool/action approval as a completion audit or vice versa.
 Write reason, evidence and nextStep in the language of the latest user instruction.
 Return only JSON: {"status":"complete|continue|blocked|paused","reason":"brief conclusion","evidence":"specific authoritative evidence","nextStep":"concrete remaining action or empty","blocker":"stable blocker identifier or empty"}.
 complete and blocked require nonempty evidence. continue requires a nonempty nextStep. paused requires evidence of the user's explicit request.`
+
+const (
+	goalReviewToolPreviewBytes = 4096
+	goalReviewHistoryBytes     = 12 * 1024
+)
 
 type goalDecision struct {
 	Status   string `json:"status"`
@@ -88,6 +94,7 @@ func parseGoalDecision(text string) (goalDecision, error) {
 }
 
 func (engine *Engine) goalReviewContext(
+	ctx context.Context,
 	record domain.Agent,
 	goal domain.Goal,
 	candidate domain.Message,
@@ -97,7 +104,7 @@ func (engine *Engine) goalReviewContext(
 		return nil, err
 	}
 
-	history, err := engine.loadHistory(record.ID)
+	history, err := engine.Store.RecentMessageHistory(ctx, record.ID, 20)
 	if err != nil {
 		return nil, err
 	}
@@ -148,14 +155,16 @@ func (engine *Engine) goalReviewContext(
 	if err != nil {
 		return nil, err
 	}
-	start := max(0, len(history)-20)
 	// This is evidence for another agent, not provider conversation replay.
 	// Keep semantic calls and results without duplicating encrypted reasoning,
 	// signatures or provider response envelopes in the audit's user context.
-	evidence := make([]map[string]any, 0, len(history)-start)
-
-	for _, message := range modelHistory(history[start:], 128000) {
-		evidence = append(evidence, map[string]any{
+	evidence := make([]map[string]any, 0, len(history))
+	remaining := goalReviewHistoryBytes - 2 // JSON array delimiters.
+	for _, message := range slices.Backward(modelHistoryWithToolBudget(history, goalReviewToolPreviewBytes, reviewToolOutputReference)) {
+		if candidate.ID != "" && message.ID == candidate.ID {
+			continue // The complete candidate is sent separately.
+		}
+		entry := map[string]any{
 			"id":      message.ID,
 			"role":    message.Role,
 			"content": message.Content,
@@ -163,8 +172,15 @@ func (engine *Engine) goalReviewContext(
 			"calls":    storedCalls(message),
 			"callId":   message.CallID,
 			"toolName": message.ToolName,
-		})
+		}
+		cost := len(JSON(entry)) + 1
+		if cost > remaining {
+			break
+		}
+		evidence = append(evidence, entry)
+		remaining -= cost
 	}
+	slices.Reverse(evidence)
 
 	return map[string]any{
 		"mainAgentId":     instructionScope.RootAgentID,
@@ -188,6 +204,13 @@ func (engine *Engine) goalReviewContext(
 	}, nil
 }
 
+func reviewToolOutputReference(message domain.Message, offset, limit int) map[string]any {
+	return map[string]any{
+		"action":    "history",
+		"arguments": map[string]any{"agentId": message.AgentID, "messageId": message.ID, "offset": offset, "bytes": limit},
+	}
+}
+
 func (engine *Engine) reviewGoal(
 	ctx context.Context,
 	record domain.Agent,
@@ -204,7 +227,7 @@ func (engine *Engine) reviewGoal(
 	}
 	defer release()
 
-	reviewContext, err := engine.goalReviewContext(record, goal, candidate)
+	reviewContext, err := engine.goalReviewContext(ctx, record, goal, candidate)
 	if err != nil {
 		return goalDecision{}, "", err
 	}

@@ -10,6 +10,15 @@ type InferenceScope struct {
 	WireStart int    `json:"wireStart,omitempty"`
 }
 
+// RuntimeContext stores one complete state snapshot. AfterID anchors model
+// updates without changing the visible transcript or prior snapshots.
+type RuntimeContext struct {
+	ID      string `json:"id"`
+	AgentID string `json:"agentId"`
+	AfterID string `json:"afterId"`
+	Content string `json:"content"`
+}
+
 // InferenceTrace contains estimates and transport diagnostics, never prompts,
 // credentials, routing tokens or private provider reasoning.
 type InferenceTrace struct {

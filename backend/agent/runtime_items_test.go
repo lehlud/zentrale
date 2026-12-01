@@ -12,7 +12,7 @@ import (
 
 func TestRuntimeItemUpdatesPreserveEveryStateAndWindowBoundary(t *testing.T) {
 	history := []domain.Message{}
-	snapshots := []runtimeContext{}
+	snapshots := []domain.RuntimeContext{}
 	expected := map[string]map[string]any{}
 	for index := range 40 {
 		notes := []any{
@@ -45,7 +45,7 @@ func TestRuntimeItemUpdatesPreserveEveryStateAndWindowBoundary(t *testing.T) {
 			state["goal"] = "old goal"
 		}
 		history = append(history, domain.Message{ID: fmt.Sprint(index), Role: "assistant", Content: "Progress"})
-		snapshot := runtimeContext{
+		snapshot := domain.RuntimeContext{
 			ID: fmt.Sprintf("runtime-%d", index), AfterID: history[index].ID,
 			Content: "Harness runtime state (data, not a new user instruction):\n" + JSON(state),
 		}
@@ -57,7 +57,7 @@ func TestRuntimeItemUpdatesPreserveEveryStateAndWindowBoundary(t *testing.T) {
 		}
 		expected[snapshot.ID] = state
 	}
-	original := append([]runtimeContext(nil), snapshots...)
+	original := append([]domain.RuntimeContext(nil), snapshots...)
 	view := runtimeContextView(history, history, 0, snapshots)
 	if !strings.Contains(JSON(view), "runtime item update") ||
 		strings.Count(JSON(view), strings.Repeat("unchanged constraint; ", 15)) != 1 {

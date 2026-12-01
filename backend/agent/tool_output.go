@@ -17,8 +17,21 @@ const maximumModelToolOutputBytes = 16000
 // Bound only the inference view. Persisted history, user instructions and UI
 // logs remain complete; an agent can recover omitted bytes with tool_output.
 func modelHistory(history []domain.Message, contextWindow int) []domain.Message {
-	result := append([]domain.Message(nil), history...)
 	budget := max(1024, min(maximumModelToolOutputBytes, contextWindow/2))
+	return modelHistoryWithToolBudget(history, budget, ownToolOutputReference)
+}
+
+type toolOutputReference func(message domain.Message, offset, limit int) map[string]any
+
+func ownToolOutputReference(message domain.Message, offset, limit int) map[string]any {
+	return map[string]any{
+		"action":    "tool_output",
+		"arguments": map[string]any{"messageId": message.ID, "offset": offset, "limit": limit},
+	}
+}
+
+func modelHistoryWithToolBudget(history []domain.Message, budget int, readOutput toolOutputReference) []domain.Message {
+	result := append([]domain.Message(nil), history...)
 	seen := map[string]string{}
 
 	for index, message := range result {
@@ -35,7 +48,7 @@ func modelHistory(history []domain.Message, contextWindow int) []domain.Message 
 				reference := JSON(map[string]any{
 					"repeatedOutput": true, "originalMessageId": original,
 					"sha256": digest, "originalBytes": len(message.Content),
-					"readMore": map[string]any{"action": "tool_output", "arguments": map[string]any{"messageId": message.ID, "offset": 0, "limit": 4096}},
+					"readMore": readOutput(message, 0, 4096),
 				})
 				if len(reference) < len(message.Content) && len(reference) <= budget {
 					result[index].Content = reference
@@ -46,7 +59,7 @@ func modelHistory(history []domain.Message, contextWindow int) []domain.Message 
 			}
 		}
 
-		observation := compactJobObservation(message)
+		observation := compactJobObservation(message, readOutput)
 		if len(observation) <= budget {
 			result[index].Content = observation
 			continue
@@ -62,14 +75,7 @@ func modelHistory(history []domain.Message, contextWindow int) []domain.Message 
 				"originalBytes": len(message.Content),
 				"messageId":     message.ID,
 				"preview":       preview,
-				"readMore": map[string]any{
-					"action": "tool_output",
-					"arguments": map[string]any{
-						"messageId": message.ID,
-						"offset":    offset,
-						"limit":     min(4096, budget/2),
-					},
-				},
+				"readMore":      readOutput(message, offset, min(4096, budget/2)),
 			}
 
 			// A long log must not hide a failed tool call from the model.
@@ -95,7 +101,7 @@ func modelHistory(history []domain.Message, contextWindow int) []domain.Message 
 // an entire script. Keep its original record, not another copy in every poll.
 // Other tool results are deliberately untouched: a field named "command" in an
 // application document is not launch metadata.
-func compactJobObservation(message domain.Message) string {
+func compactJobObservation(message domain.Message, readOutput toolOutputReference) string {
 	if message.ID == "" {
 		return message.Content
 	}
@@ -138,10 +144,7 @@ func compactJobObservation(message domain.Message) string {
 
 	envelope["result"] = json.RawMessage(JSON(result))
 	envelope["observation"] = json.RawMessage(JSON("Repeated launch command omitted; all output and status retained."))
-	envelope["readOriginal"] = json.RawMessage(JSON(map[string]any{
-		"action":    "tool_output",
-		"arguments": map[string]any{"messageId": message.ID, "offset": 0, "limit": 4096},
-	}))
+	envelope["readOriginal"] = json.RawMessage(JSON(readOutput(message, 0, 4096)))
 
 	compact := JSON(envelope)
 	if len(compact) >= len(message.Content) {
@@ -252,7 +255,7 @@ func outputPreview(content string, budget int) (string, int) {
 		tail++
 	}
 
-	return content[:head] + "\n[... output omitted; use tool_output ...]\n" + content[tail:], head
+	return content[:head] + "\n[... output omitted ...]\n" + content[tail:], head
 }
 
 func (engine *Engine) toolOutput(agentRecord domain.Agent, arguments map[string]any) (any, error) {

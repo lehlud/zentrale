@@ -31,8 +31,9 @@ func (engine *Engine) prepareContext(
 	var history []domain.Message
 	var offset int
 	var err error
-	if agentRecord.Role == "approver" && !force {
-		history, offset, err = engine.Store.ReviewHistory(ctx, agentRecord.ID, reviewHistoryGroups)
+	activeReview := agentRecord.Role == "approver" && !force
+	if activeReview {
+		history, offset, err = engine.Store.ReviewHistory(ctx, agentRecord.ID, 1)
 	} else {
 		history, err = engine.Store.MessageHistory(ctx, agentRecord.ID)
 	}
@@ -47,12 +48,15 @@ func (engine *Engine) prepareContext(
 		history[index].Wire = ""
 	}
 
-	nativeWire, err := engine.loadNativeContext(&agentRecord, configuration)
-	if err != nil {
-		return agentRecord, nil, err
+	var nativeWire string
+	if !activeReview || agentRecord.ContextStart > offset {
+		nativeWire, err = engine.loadNativeContext(&agentRecord, configuration)
+		if err != nil {
+			return agentRecord, nil, err
+		}
 	}
 
-	snapshots, err := engine.captureRuntimeContext(agentRecord, history)
+	snapshots, err := engine.captureRuntimeContext(ctx, agentRecord, history)
 	if err != nil {
 		return agentRecord, nil, err
 	}
@@ -65,6 +69,15 @@ func (engine *Engine) prepareContext(
 	floor = max(0, floor-offset)
 	contextStart := max(0, agentRecord.ContextStart-offset)
 	start := min(max(contextStart, floor), len(history))
+	if activeReview {
+		summary := ""
+		if contextStart > 0 {
+			summary = agentRecord.Summary
+		}
+		messages, err := currentReviewContext(history, start, snapshots, summary, nativeWire, configuration.Model.ContextWindow, overhead)
+		return agentRecord, messages, err
+	}
+
 	// Keep original instructions available even when their messages leave the active window.
 	evidenceHistory := history
 	evidenceFloor := 0
@@ -103,11 +116,6 @@ func (engine *Engine) prepareContext(
 
 	activeOverhead += estimatedMessageTokens([]domain.Message{{Wire: nativeWire}})
 	if shouldCompact(agentRecord, configuration, messages, force, activeOverhead) {
-		if offset > 0 {
-			// Compaction persists an absolute boundary and may need older
-			// evidence. Use the full audit history only for this rare path.
-			return engine.prepareContext(ctx, agentRecord, configuration, true, promptTokens...)
-		}
 		requestWindow := restoreConversationBoundary(window)
 		originals := originalsBefore(start)
 		requestWindow = append(missingOriginals(originals, requestWindow), requestWindow...)

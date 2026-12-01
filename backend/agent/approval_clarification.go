@@ -42,7 +42,7 @@ func (engine *Engine) clarifyApprovalContext(ctx context.Context, record domain.
 	// Persist the bound independently of approver context compaction/restarts.
 	// The key binds the exact denied action and owning main agent, never a
 	// category of future actions or another agent's permissions.
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(JSON([]string{record.ID, denial.Tool, denial.Arguments}))))
+	key := approvalClarificationKey(record.ID, denial.Tool, denial.Arguments)
 	engine.clarificationMu.Lock()
 	defer engine.clarificationMu.Unlock()
 	var prior []map[string]any
@@ -73,6 +73,20 @@ func (engine *Engine) clarifyApprovalContext(ctx context.Context, record domain.
 		return nil, err
 	}
 	return clarificationReceipt(id), nil
+}
+
+func approvalClarificationKey(agentID, action, arguments string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(JSON([]string{agentID, action, arguments}))))
+}
+
+func (engine *Engine) matchingApprovalClarifications(agentID string, request interaction) ([]map[string]any, error) {
+	key := approvalClarificationKey(agentID, request.Action, JSON(request.Arguments))
+	var entries []map[string]any
+	err := engine.Store.Load("approval_clarification", key, &entries)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return entries, err
 }
 
 func clarificationReceipt(id string) map[string]any {

@@ -57,7 +57,7 @@ func TestRuntimeProjectUsesCurrentExecutionPathsWithoutChangingStorage(t *testin
 				}
 			}
 
-			snapshots, err := engine.captureRuntimeContext(record, nil)
+			snapshots, err := engine.captureRuntimeContext(t.Context(), record, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

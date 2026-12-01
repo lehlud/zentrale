@@ -13,6 +13,43 @@ func (i *Instance) MessageHistory(ctx context.Context, agentID string) ([]domain
 	return i.readMessageHistory(ctx, agentID, "", "")
 }
 
+// RecentMessageHistory returns a bounded suffix in conversation order.
+func (i *Instance) RecentMessageHistory(ctx context.Context, agentID string, limit int) ([]domain.Message, error) {
+	return recentHistoryRows[domain.Message](ctx, i, "message", agentID, limit)
+}
+
+func (i *Instance) RecentJobCompletions(ctx context.Context, agentID string, limit int) ([]map[string]any, error) {
+	return recentHistoryRows[map[string]any](ctx, i, "job_completion", agentID, limit)
+}
+
+func recentHistoryRows[T any](ctx context.Context, i *Instance, kind, agentID string, limit int) ([]T, error) {
+	return queryHistoryRows[T](ctx, i, `SELECT data FROM (
+		SELECT data, created_at, id FROM resources WHERE kind=? AND parent_id=?
+		ORDER BY created_at DESC, id DESC LIMIT ?
+	) ORDER BY created_at, id`, kind, agentID, max(0, limit))
+}
+
+// RuntimeContextHistory loads the last full state before the visible messages
+// and all later updates, using the same ordering as the message history.
+func (i *Instance) RuntimeContextHistory(ctx context.Context, agentID, firstMessageID string) ([]domain.RuntimeContext, error) {
+	return queryHistoryRows[domain.RuntimeContext](ctx, i, `
+		WITH first_message AS MATERIALIZED (
+			SELECT created_at FROM resources WHERE kind='message' AND parent_id=:agent AND id=:first
+		), baseline AS MATERIALIZED (
+			SELECT data, created_at, id FROM resources
+			WHERE kind='runtime_context' AND parent_id=:agent AND (
+				NOT EXISTS (SELECT 1 FROM first_message) OR created_at < (SELECT created_at FROM first_message)
+			)
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		), selected AS (
+			SELECT * FROM baseline
+			UNION ALL
+			SELECT data, created_at, id FROM resources WHERE kind='runtime_context' AND parent_id=:agent
+			AND created_at >= (SELECT created_at FROM first_message)
+		)
+		SELECT data FROM selected ORDER BY created_at, id`, sql.Named("agent", agentID), sql.Named("first", firstMessageID))
+}
+
 type ProjectHistory struct {
 	EarlierInstructions []domain.Message
 	Recent              []domain.Message
@@ -107,32 +144,36 @@ func (i *Instance) ReviewHistory(ctx context.Context, agentID string, groups int
 }
 
 func (i *Instance) readMessageHistory(ctx context.Context, agentID, timestamp, id string) ([]domain.Message, error) {
-	if i == nil || i.Closed() {
-		return nil, errClosed
-	}
 	query := `SELECT data FROM resources WHERE kind='message' AND parent_id=?`
 	args := []any{agentID}
 	if id != "" {
 		query += ` AND (created_at, id)>=(?, ?)`
 		args = append(args, timestamp, id)
 	}
-	rows, err := i.readDB().QueryContext(ctx, query+` ORDER BY created_at, id`, args...)
+	return queryHistoryRows[domain.Message](ctx, i, query+` ORDER BY created_at, id`, args...)
+}
+
+func queryHistoryRows[T any](ctx context.Context, i *Instance, query string, args ...any) ([]T, error) {
+	if i == nil || i.Closed() {
+		return nil, errClosed
+	}
+	rows, err := i.readDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var messages []domain.Message
+	var result []T
 	for rows.Next() {
 		var data []byte
 		if err := rows.Scan(&data); err != nil {
 			return nil, err
 		}
-		var message domain.Message
-		if err := json.Unmarshal(data, &message); err != nil {
+		var row T
+		if err := json.Unmarshal(data, &row); err != nil {
 			return nil, err
 		}
-		messages = append(messages, message)
+		result = append(result, row)
 	}
-	return messages, rows.Err()
+	return result, rows.Err()
 }
