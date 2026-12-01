@@ -30,7 +30,7 @@ var (
 )
 
 // Identity contains verified ID-token claims. Persist Issuer and Subject as
-// the external account key; PreferredUsername and Name are only for display.
+// the external account key. PreferredUsername and Name initialize the local profile.
 type Identity struct {
 	Issuer            string
 	Subject           string

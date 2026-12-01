@@ -112,14 +112,20 @@ func (instance *Instance) InsertAccount(account Account) error {
 	return err
 }
 
-// RegisterOIDCAccount allows concurrent first logins to reuse the same user.
-// The initial administrator establishes the authentication mode and issuer.
-func (instance *Instance) RegisterOIDCAccount(account Account) (Account, error) {
-	_, err := instance.db.Exec(`INSERT INTO users (`+accountColumns+`)
-		SELECT ?,?,?,?,?,?,?,?,?,?,?
+// RegisterOIDCAccount chooses the username in the insert so concurrent
+// registrations cannot both claim it. The issuer and subject identify the user.
+func (instance *Instance) RegisterOIDCAccount(account Account, preferredUsername string) (Account, error) {
+	values := append([]any{preferredUsername}, accountValues(account)...)
+	values = append(values, domain.InitialUserID, account.OIDCIssuer)
+	_, err := instance.db.Exec(`WITH preferred(username) AS (VALUES (?))
+		INSERT INTO users (`+accountColumns+`)
+		SELECT ?, COALESCE(
+			(SELECT username FROM preferred WHERE username <> ''
+			 AND NOT EXISTS(SELECT 1 FROM users WHERE users.username=preferred.username)), ?),
+			?,?,?,?,?,?,?,?,?
 		WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND oidc_issuer=? AND oidc_issuer<>'')
 		ON CONFLICT(oidc_issuer,oidc_subject) WHERE oidc_issuer<>'' DO NOTHING`,
-		append(accountValues(account), domain.InitialUserID, account.OIDCIssuer)...)
+		values...)
 	if err != nil {
 		return Account{}, err
 	}

@@ -105,8 +105,9 @@ func oidcDisplayName(name, username, fallback string) string {
 }
 
 func (s *Service) registerOIDCAccount(issuer, subject, username, name string) (datastore.Account, error) {
-	adminUsername, err := NormalizeUsername(username)
-	if err != nil {
+	preferredUsername, _ := NormalizeUsername(username)
+	adminUsername := preferredUsername
+	if adminUsername == "" {
 		adminUsername = DefaultUsername
 	}
 	account := initialAccount(adminUsername, "")
@@ -118,13 +119,11 @@ func (s *Service) registerOIDCAccount(issuer, subject, username, name string) (d
 		return account, err
 	}
 
-	// File shares can use the local username as an external account name.
-	// OIDC profile claims alone do not establish that mapping.
 	id := strings.ToLower(rand.Text())
-	localUsername := "oidc-" + id
+	fallbackUsername := "oidc-" + id
 	account.User = domain.User{
-		ID: "user-" + id, Username: localUsername,
-		Name: oidcDisplayName(name, username, localUsername), Role: domain.RoleUser,
+		ID: "user-" + id, Username: fallbackUsername,
+		Name: oidcDisplayName(name, username, fallbackUsername), Role: domain.RoleUser,
 	}
-	return s.Store.RegisterOIDCAccount(account)
+	return s.Store.RegisterOIDCAccount(account, preferredUsername)
 }

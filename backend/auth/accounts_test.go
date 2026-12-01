@@ -131,17 +131,22 @@ func TestFirstOIDCIdentityOwnsInitialAccount(t *testing.T) {
 	if _, err := other.LoginOIDC(otherIssuer, "different-subject", "Alice", "Alice Admin"); err == nil {
 		t.Fatal("registered an account from an issuer other than the initial administrator's issuer")
 	}
-	memberToken, err := service.LoginOIDC(issuer, "different-subject", "Alice", "Alice Example")
+	memberToken, err := service.LoginOIDC(issuer, "different-subject", " Franz.Lehnert ", "Franz Example")
 	if err != nil {
 		t.Fatal(err)
 	}
 	member, ok := service.User(memberToken)
 	if !ok || member.Role != domain.RoleUser || member.CanCreateProjects || member.ID == admin.ID ||
-		member.Username == admin.Username || member.Name != "Alice Example" {
+		member.Username != "franz.lehnert" || member.Name != "Franz Example" {
 		t.Fatalf("unexpected automatically registered account: %+v", member)
 	}
-	if _, err := NormalizeUsername(member.Username); err != nil {
+	collisionToken, err := service.LoginOIDC(issuer, "colliding-subject", "ALICE", "Another Alice")
+	if err != nil {
 		t.Fatal(err)
+	}
+	collision, ok := service.User(collisionToken)
+	if !ok || collision.ID == admin.ID || !strings.HasPrefix(collision.Username, "oidc-") {
+		t.Fatalf("an occupied preferred username did not get a separate account: %+v", collision)
 	}
 	repeat, err := service.LoginOIDC(issuer, "different-subject", "changed-preferred-name", "Changed Name")
 	if err != nil {
@@ -158,7 +163,7 @@ func TestFirstOIDCIdentityOwnsInitialAccount(t *testing.T) {
 	if _, err := service.SaveAccount(admin.ID, member, "", ""); err != nil || service.Valid(memberToken) {
 		t.Fatalf("disabling a registered account did not revoke its session: %v", err)
 	}
-	if _, err := service.LoginOIDC(issuer, "different-subject", "Alice", "Alice Example"); err == nil {
+	if _, err := service.LoginOIDC(issuer, "different-subject", "Franz.Lehnert", "Franz Example"); err == nil {
 		t.Fatal("a disabled identity registered again")
 	}
 }
