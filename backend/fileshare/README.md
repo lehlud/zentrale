@@ -4,6 +4,8 @@
 
 Short-chat tools return paths relative to the configured share, never host filesystem paths. DomainShare search returns the original file's `path` and, when available separately, the `textPath` for its indexed text. Search snippets can answer some questions without a read. `share_read` returns a 4 KiB excerpt by default (maximum 8 KiB), with a byte `nextOffset` when another excerpt is available. DomainShare's extracted-text API currently returns a whole document to the backend; Zentrale passes only the requested excerpt to the model.
 
+To work with a binary original or preserve a template's formatting, pass its original share path and share ID in `run_code.shareFiles`. Zentrale checks the chat owner's access, then stages the requested files for the reviewed offline command (up to 16 MiB total). Entry N is at `/tmp/attachments/share.N/<original filename>` for that call.
+
 | Protocol | Endpoint | Root | Authentication |
 | --- | --- | --- | --- |
 | SMB | `smb://files.example:445/team` | `exports/{username}` relative to the named share | NTLM credentials, optionally `DOMAIN\user`; SMB 2/3 with signing; no DFS |

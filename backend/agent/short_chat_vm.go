@@ -55,6 +55,16 @@ func (engine *Engine) RunShortChatCommand(
 	machineID, poolID, command string,
 	attachmentIDs ...string,
 ) (string, error) {
+	return engine.runShortChatCommand(ctx, chat, machineID, poolID, command, attachmentIDs, nil)
+}
+
+func (engine *Engine) runShortChatCommand(
+	ctx context.Context,
+	chat domain.Agent,
+	machineID, poolID, command string,
+	attachmentIDs []string,
+	shareFiles []shortChatShareFile,
+) (string, error) {
 	if err := validateShortChatCommand(command); err != nil {
 		return "", err
 	}
@@ -65,14 +75,21 @@ func (engine *Engine) RunShortChatCommand(
 	if err != nil {
 		return "", err
 	}
+	if len(shareFiles) > 0 {
+		remote.ReportStartupPhase(ctx, "reading_shares")
+	}
+	files, err := engine.readShortChatShareFiles(ctx, chat.ID, shareFiles)
+	if err != nil {
+		return "", err
+	}
 	return engine.withShortChatVM(ctx, chat, machineID, poolID, func(ctx context.Context, connection *remote.Connection, machine domain.Machine, userScope, chatDirectory string) (string, error) {
 		var input io.Reader
-		if len(attachments) != 0 {
+		if len(attachments)+len(files) > 0 {
 			reader, writer := io.Pipe()
 			defer reader.Close()
 			input = reader
 			go func() {
-				_ = writer.CloseWithError(engine.writeChatAttachments(writer, chat.ID, attachments))
+				_ = writer.CloseWithError(engine.writeChatInputs(writer, chat.ID, attachments, files))
 			}()
 		}
 		return remote.RunShortChatVM(ctx, connection, machine, userScope, chatDirectory, command, input)
@@ -171,8 +188,16 @@ func (engine *Engine) withShortChatVM(
 	return output, nil
 }
 
-func (engine *Engine) writeChatAttachments(output io.Writer, chatID string, attachments []domain.Attachment) error {
+func (engine *Engine) writeChatInputs(output io.Writer, chatID string, attachments []domain.Attachment, files []shortChatInputFile) error {
 	archive := tar.NewWriter(output)
+	writeFile := func(name string, data []byte) error {
+		header := tar.Header{Name: name, Mode: 0600, Size: int64(len(data))}
+		if err := archive.WriteHeader(&header); err != nil {
+			return err
+		}
+		_, err := archive.Write(data)
+		return err
+	}
 	for _, attachment := range attachments {
 		name, err := attachmentFilename(attachment.Name)
 		if err != nil || !inputIDPattern.MatchString(attachment.ID) {
@@ -183,11 +208,12 @@ func (engine *Engine) writeChatAttachments(output io.Writer, chatID string, atta
 			return errors.New("chat attachment is unavailable")
 		}
 
-		header := tar.Header{Name: attachment.ID + "/" + name, Mode: 0600, Size: attachment.Size}
-		if err := archive.WriteHeader(&header); err != nil {
+		if err := writeFile(attachment.ID+"/"+name, data); err != nil {
 			return err
 		}
-		if _, err := archive.Write(data); err != nil {
+	}
+	for _, file := range files {
+		if err := writeFile(file.name, file.data); err != nil {
 			return err
 		}
 	}

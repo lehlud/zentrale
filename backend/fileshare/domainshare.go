@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -129,7 +130,7 @@ func (s *Share) readDomainShare(ctx context.Context, username string, path []str
 			return nil, err
 		}
 		if document.Text == "" {
-			return nil, ErrNotFound
+			return nil, ErrNoIndexedText
 		}
 		return window.read(ctx, strings.NewReader(document.Text))
 	}
@@ -141,7 +142,7 @@ func (s *Share) readDomainShare(ctx context.Context, username string, path []str
 type ShareSearchResult struct {
 	Name     string `json:"name"`
 	Source   string `json:"source"`
-	Path     string `json:"path"`
+	Path     string `json:"path,omitempty"`
 	TextPath string `json:"textPath,omitempty"`
 	Snippet  string `json:"snippet,omitempty"`
 }
@@ -185,13 +186,16 @@ func (s *Share) Search(ctx context.Context, username, terms, cursor string) (Sha
 			continue
 		}
 
-		resultItem := ShareSearchResult{
-			Name: item.Name, Source: item.Source, Path: domainShareDocumentRoot + "/" + item.ID,
+		resultItem := ShareSearchResult{Name: item.Name, Source: item.Source}
+		// DomainShare indexes the filenames of more formats than it extracts.
+		switch strings.ToLower(path.Ext(item.Name)) {
+		case ".docx", ".odp", ".odt", ".pdf", ".pptx":
+			resultItem.TextPath = domainShareDocumentRoot + "/" + item.ID
 		}
 		if item.Path != "" && item.SourceID != domainShareDocumentRoot && validSegment(item.SourceID, s.protocol) {
 			path := item.SourceID + "/" + item.Path
 			if _, _, err := s.resolve(username, path); err == nil {
-				resultItem.Path, resultItem.TextPath = path, resultItem.Path
+				resultItem.Path = path
 			}
 		}
 		for i := range item.Snippet {

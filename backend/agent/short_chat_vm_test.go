@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -225,6 +229,127 @@ func TestShortChatVenvReviewsDownloadsAndReportsProgress(t *testing.T) {
 	}
 	if attention["vm_preparing_tools"] {
 		t.Fatal("guest command output changed the startup phase")
+	}
+}
+
+func TestShortChatCodeStagesShareOriginalsOnlyWithAccessAndApproval(t *testing.T) {
+	const filename = "Gifts, cards.xlsx"
+	const originalPath = "Templates/" + filename
+	const guestPath = "/tmp/attachments/share.1/" + filename
+	var workbook bytes.Buffer
+	writer := zip.NewWriter(&workbook)
+	sheet, err := writer.Create("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(sheet, `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="32" customWidth="1"/></cols><sheetData/></worksheet>`); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var allow atomic.Bool
+	var downloads, runs atomic.Int32
+	engine, _, project := vmExecutionTestEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		input := JSON(request.Messages)
+		if !strings.Contains(input, "shareFiles") || !strings.Contains(input, originalPath) {
+			t.Error("review did not receive the selected share path")
+		}
+		if allow.Load() {
+			return providers.Result{Text: `{"allowed":true}`}, nil
+		}
+		return providers.Result{Text: `{"allowed":false,"reason":"denied for test"}`}, nil
+	}), func(command string, input io.Reader, stdout, stderr io.Writer) int {
+		command = strings.ReplaceAll(command, `'"'"'`, `'`)
+		switch {
+		case strings.Contains(command, "short-chat workspace is not a private directory"), strings.Contains(command, " 'ensure'"):
+		case strings.Contains(command, " 'stage'"):
+			var payload struct {
+				Execution struct {
+					Command, ShortChatScript string
+					Network                  bool
+				}
+			}
+			if err := json.NewDecoder(input).Decode(&payload); err != nil ||
+				payload.Execution.Network || !strings.Contains(payload.Execution.Command, "tar -xf - -C /tmp/attachments") ||
+				!strings.Contains(payload.Execution.ShortChatScript, guestPath) {
+				t.Error("share file was not staged for the reviewed offline command", err)
+				return 1
+			}
+			fmt.Fprint(stdout, "/tmp/test-vm/requests/0123456789abcdef0123456789abcdef")
+		case strings.Contains(command, " 'run'"):
+			runs.Add(1)
+			archive := tar.NewReader(input)
+			header, err := archive.Next()
+			if err != nil || header.Name != "share.1/"+filename || header.Mode != 0600 || header.Typeflag != tar.TypeReg {
+				t.Errorf("unexpected staged file: %+v, %v", header, err)
+				return 1
+			}
+			data, err := io.ReadAll(archive)
+			if err != nil || !bytes.Equal(data, workbook.Bytes()) {
+				t.Error("the archive did not contain the unchanged binary share file", err)
+				return 1
+			}
+			if _, err := archive.Next(); err != io.EOF {
+				t.Error("unexpected extra share file", err)
+				return 1
+			}
+			fmt.Fprint(stdout, "workbook available\nZENTRALE_SHORT_CHAT_EXIT 0\n")
+		default:
+			t.Error("unexpected host operation")
+			return 1
+		}
+		return 0
+	})
+	if _, err := engine.SaveShortChatSettings(ShortChatSettings{MachineID: project.MachineIDs[0]}); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := addTestChatUser(t, engine, "template-owner")
+	chat := createTestShortChat(t, engine, owner)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		root := "/template-owner"
+		directory := r.URL.Path == root+"/" || r.URL.Path == root+"/Templates/"
+		original := r.URL.Path == root+"/"+originalPath
+		if r.Method == "PROPFIND" && (directory || original) {
+			kind := ""
+			if directory {
+				kind = "<d:collection/>"
+			}
+			w.WriteHeader(http.StatusMultiStatus)
+			fmt.Fprintf(w, `<d:multistatus xmlns:d="DAV:"><d:response><d:href>%s</d:href><d:propstat><d:prop><d:resourcetype>%s</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`, r.URL.EscapedPath(), kind)
+			return
+		}
+		if r.Method == "GET" && original {
+			downloads.Add(1)
+			w.Write(workbook.Bytes())
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	config, err := engine.SaveFileShare(FileShareConfig{Protocol: "webdav", Endpoint: server.URL, Root: "{username}", Name: "Templates"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := providers.Call{Name: "run_code", Arguments: map[string]any{
+		"command": "test -r '" + guestPath + "'", "justification": "Read the requested template",
+		"shareFiles": []any{map[string]any{"shareId": config.ID, "path": originalPath}},
+	}}
+	if _, err := engine.shortChatTool(t.Context(), chat, call); err == nil || downloads.Load() != 0 || runs.Load() != 0 {
+		t.Fatal("denied command reached the share or sandbox", err)
+	}
+	allow.Store(true)
+	if result, err := engine.shortChatTool(t.Context(), chat, call); err != nil || !strings.Contains(fmt.Sprint(result), "workbook available") || downloads.Load() != 1 || runs.Load() != 1 {
+		t.Fatalf("share-backed execution: result=%v, error=%v, downloads=%d, runs=%d", result, err, downloads.Load(), runs.Load())
+	}
+	config.ExcludedUserIDs = []string{owner}
+	if _, err := engine.SaveFileShare(config, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.shortChatTool(t.Context(), chat, call); !errors.Is(err, errChatShareUnavailable) || downloads.Load() != 1 || runs.Load() != 1 {
+		t.Fatal("revoked share reached the server or sandbox", err)
 	}
 }
 

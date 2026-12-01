@@ -20,7 +20,7 @@ When the user wants a file you generated using code, use deliver_file on its wor
 Keep Word documents and Excel workbooks visually restrained by default. Follow the user's formatting instructions and preserve existing styles when editing a file or working from a template.
 In Word, use standard fonts, margins, headings, and lists as needed. In Excel, use clear headers, readable column widths, and appropriate number formats. Add filters or freeze headers when they help navigation.
 Use color and emphasis sparingly to convey information. Skip decorative banners, custom palettes, ornamental borders, and icons unless the user requests them or the template uses them.
-When a task needs existing internal documents, source data, or a template for an organization-specific file, look in the available file shares first, even when the user does not name a share. Use share_search for a targeted DomainShare search. Use share_list first if the share ID is unknown. A known share-relative path can be read directly. A search result's path identifies the original file and textPath reads indexed text from formats like PDF. Read only relevant excerpts. These tools run independently of the code workspace.
+When a task needs existing internal documents, source data, or a template for an organization-specific file, look in the available file shares first, even when the user does not name a share. Use share_search for a targeted DomainShare search. Use share_list first if the share ID is unknown. Use share_read for relevant excerpts from plain text or a returned textPath. For spreadsheets, formatting, or other tasks that need an original file, give the search result's path or directory entry path to run_code in shareFiles and process it in that call.
 When knowledge_search is available, use it for questions or tasks that depend on a product manual, file format, or technical specification. Search for focused keywords in the document's language before relying on memory or public web search. Cite the document name and PDF page when available, and use knowledge_read to inspect nearby sections if necessary.
 Use venv_create with the needed Python packages in one call before writing a workaround for missing libraries. Run code with the returned Python path.
 Do not use public web search or code execution to discover private shares. If a share is unavailable or its access check fails, say so rather than claiming it is empty or that you read it.
@@ -128,7 +128,8 @@ func (engine *Engine) shortChatTools(chatID string) []providers.Tool {
 			}, "documentId", "section"),
 		})
 	}
-	if shares, err := engine.chatFileShares(chatID); err == nil && len(shares) > 0 {
+	shares, _ := engine.chatFileShares(chatID)
+	if len(shares) > 0 {
 		tools = append(tools, providers.Tool{
 			Name: "share_list", Description: "Discover this chat owner's private file shares when looking for existing internal documents, templates or source data, even if the user did not name a share. Returns names, protocols and IDs for the other share tools.",
 			Schema: objectSchema(map[string]any{}),
@@ -142,7 +143,7 @@ func (engine *Engine) shortChatTools(chatID string) []providers.Tool {
 			}, "shareId", "path"),
 		}, providers.Tool{
 			Name:        "share_read",
-			Description: "Read a bounded UTF-8 excerpt from a file share. Use an indexed textPath from DomainShare for PDF or Office files. Default: first 4096 bytes. Continue only if needed using nextOffset.",
+			Description: "Read a UTF-8 excerpt from a plain text file or an indexed textPath. Default: first 4096 bytes. Continue using nextOffset. Use run_code with shareFiles for binary originals or formatting.",
 			Schema: objectSchema(map[string]any{
 				"shareId": textProperty("File share ID from share_list"),
 				"path":    textProperty("Share-relative path, or the textPath from a DomainShare search result"),
@@ -162,7 +163,7 @@ func (engine *Engine) shortChatTools(chatID string) []providers.Tool {
 				shareIDHelp = "Use " + indexed[0] + " for the available indexed share"
 			}
 			tools = append(tools, providers.Tool{
-				Name: "share_search", Description: "Search private DomainShare documents by filename and content for internal sources or templates. Returns share-relative paths and indexed textPath values.",
+				Name: "share_search", Description: "Search private DomainShare documents by filename and content. Returns paths to originals and textPath when the format supports indexed text.",
 				Schema: objectSchema(map[string]any{
 					"shareId": textProperty(shareIDHelp),
 					"query":   textProperty("Search terms"),
@@ -172,14 +173,27 @@ func (engine *Engine) shortChatTools(chatID string) []providers.Tool {
 		}
 	}
 	if settings, err := engine.ShortChatSettings(); err == nil && settings.enabled() {
-		tools = append(tools, providers.Tool{
-			Name: "run_code", Description: "Run a shell script in this chat's isolated workspace without internet access. Combine related steps in one call. /tmp persists within this chat. Save deliverable files in the current working directory. Selected attachments are available only for this call under /tmp/attachments/<id>/.",
-			Schema: objectSchema(map[string]any{
-				"command":       textProperty("Shell command"),
-				"justification": textProperty("Why execution is needed for the user's request"),
-				"attachmentIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			}, "command", "justification"),
-		}, providers.Tool{
+		runCode := providers.Tool{
+			Name:        "run_code",
+			Description: "Run a shell script in this chat's isolated workspace without internet access. Combine related steps in one call. /tmp persists within this chat. Save deliverable files in the current working directory. Selected attachments are available only for this call under /tmp/attachments/<id>/.",
+		}
+		properties := map[string]any{
+			"command":       textProperty("Shell command"),
+			"justification": textProperty("Why execution is needed for the user's request"),
+			"attachmentIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		}
+		if len(shares) > 0 {
+			properties["shareFiles"] = map[string]any{
+				"type":        "array",
+				"description": "Original files to stage for this call, up to 16 MiB total. Entry N (starting at 1) is at /tmp/attachments/share.N/<original filename>. Quote paths in shell scripts.",
+				"items": objectSchema(map[string]any{
+					"shareId": textProperty("File share ID from share_list"),
+					"path":    textProperty("Original share-relative path from share_search or share_directory"),
+				}, "shareId", "path"),
+			}
+		}
+		runCode.Schema = objectSchema(properties, "command", "justification")
+		tools = append(tools, runCode, providers.Tool{
 			Name: "venv_create", Description: "Create an isolated Python environment with uv. Pass all required PyPI packages in one call, for example openpyxl for Excel or python-docx for Word. Package downloads are reviewed. Use the returned python path in run_code.",
 			Schema: objectSchema(map[string]any{
 				"packages":      map[string]any{"type": "array", "items": textProperty("PyPI package name, optionally with extras or an exact version")},
@@ -262,12 +276,19 @@ func (engine *Engine) shortChatTool(ctx context.Context, chat domain.Agent, call
 		if err != nil {
 			return nil, err
 		}
+		shareFiles, err := shortChatShareFiles(call.Arguments["shareFiles"])
+		if err != nil {
+			return nil, err
+		}
 		request := interaction{Action: "exec", Arguments: map[string]any{"command": command, "attachmentIds": ids}, Justification: stringArg(call.Arguments, "justification")}
+		if len(shareFiles) > 0 {
+			request.Arguments["shareFiles"] = shareFiles
+		}
 		machineID, poolID, err := engine.reviewedShortChatTarget(ctx, chat, request)
 		if err != nil {
 			return nil, err
 		}
-		return engine.RunShortChatCommand(ctx, chat, machineID, poolID, command, ids...)
+		return engine.runShortChatCommand(ctx, chat, machineID, poolID, command, ids, shareFiles)
 	case "venv_create":
 		return engine.createShortChatVenv(ctx, chat, call.Arguments)
 	case domain.DeliverFileTool:
@@ -309,6 +330,10 @@ func chatShareActionError(err error, fallback string) error {
 		return errors.New("the server denied this user's access to the file share")
 	case errors.Is(err, fileshare.ErrNotFound):
 		return errors.New("the file share path was not found")
+	case errors.Is(err, fileshare.ErrNoIndexedText):
+		return errors.New("the document has no indexed text; pass the original share path in run_code.shareFiles when available")
+	case errors.Is(err, fileshare.ErrInvalidPath):
+		return errors.New("invalid file share path")
 	case errors.Is(err, fileshare.ErrTooLarge):
 		return errors.New("the file share response exceeds the size limit")
 	default:

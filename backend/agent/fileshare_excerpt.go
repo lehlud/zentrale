@@ -75,7 +75,7 @@ func textExcerpt(data []byte, offset int64, limit int) (shareExcerpt, error) {
 			if len(data) > limit && !utf8.FullRune(remaining) {
 				break // Lookahead ended inside the next rune.
 			}
-			return shareExcerpt{}, errors.New("file is not UTF-8 text at this offset; continue with nextOffset")
+			return shareExcerpt{}, errors.New("file is not UTF-8 text at this offset; for binary files pass the original path in run_code.shareFiles")
 		}
 		if end > 0 && end+size > limit {
 			break

@@ -35,13 +35,14 @@ const (
 )
 
 var (
-	ErrInvalidPath  = errors.New("invalid fileshare path")
-	ErrUnsafePath   = errors.New("fileshare path is a link or is not a regular file or directory")
-	ErrNotFound     = errors.New("fileshare path not found")
-	ErrAccessDenied = errors.New("fileshare access denied")
-	ErrTooLarge     = errors.New("fileshare response exceeds the size limit")
-	ErrUnavailable  = errors.New("fileshare connection or operation failed")
-	ErrHostKey      = errors.New("fileshare SSH host key does not match its configured fingerprint")
+	ErrInvalidPath   = errors.New("invalid fileshare path")
+	ErrUnsafePath    = errors.New("fileshare path is a link or is not a regular file or directory")
+	ErrNotFound      = errors.New("fileshare path not found")
+	ErrNoIndexedText = errors.New("document has no indexed text")
+	ErrAccessDenied  = errors.New("fileshare access denied")
+	ErrTooLarge      = errors.New("fileshare response exceeds the size limit")
+	ErrUnavailable   = errors.New("fileshare connection or operation failed")
+	ErrHostKey       = errors.New("fileshare SSH host key does not match its configured fingerprint")
 )
 
 // Config defines a single share. Endpoint is smb://host[:port]/share,
@@ -221,6 +222,15 @@ func (s *Share) Read(ctx context.Context, appUsername, relativePath string, maxB
 		return nil, fmt.Errorf("fileshare read limit must be between 1 and %d bytes", MaxReadBytes)
 	}
 	return s.read(ctx, appUsername, relativePath, readWindow{limit: maxBytes})
+}
+
+// ReadOriginal reads a file without interpreting DomainShare text references.
+func (s *Share) ReadOriginal(ctx context.Context, appUsername, relativePath string, maxBytes int64) ([]byte, error) {
+	root, _, _ := strings.Cut(relativePath, "/")
+	if s.protocol == ProtocolDomainShare && root == domainShareDocumentRoot {
+		return nil, ErrInvalidPath
+	}
+	return s.Read(ctx, appUsername, relativePath, maxBytes)
 }
 
 // ReadChunk returns up to limit+1 bytes, including one lookahead byte to report

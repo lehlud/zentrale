@@ -13,6 +13,9 @@ import (
 
 func TestDomainShareListsReadsAndSearchesForTheCaller(t *testing.T) {
 	const id = "d1234567890123456789012345678901"
+	const workbookID = "e1234567890123456789012345678901"
+	const workbookPath = "A/Gifts, cards.xlsx"
+	const workbook = "PK\x03\x04\x00original workbook"
 	const token = "fixture-agent-token"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -40,6 +43,10 @@ func TestDomainShareListsReadsAndSearchesForTheCaller(t *testing.T) {
 				fmt.Fprint(w, `{"items":[{"name":"notes.txt","type":"file","size":9}],"nextAfter":null}`)
 			}
 		case domainShareAPIPrefix + "/file":
+			if query.Get("source") == "private:alice" && username == "alice" && query.Get("path") == workbookPath {
+				fmt.Fprint(w, workbook)
+				return
+			}
 			if query.Get("source") != "private:"+username || query.Get("path") != "A/notes & more.txt" {
 				w.WriteHeader(http.StatusNotFound)
 				return
@@ -53,13 +60,15 @@ func TestDomainShareListsReadsAndSearchesForTheCaller(t *testing.T) {
 				fmt.Fprint(w, `{"items":[],"nextCursor":null}`)
 				return
 			}
-			fmt.Fprintf(w, `{"items":[{"id":"%s","name":"notes.pdf","source":"Private","sourceId":"private:%s","path":"A/notes.pdf","snippet":"Budget details"}],"nextCursor":"next:page"}`, id, username)
+			fmt.Fprintf(w, `{"items":[{"id":"%s","name":"notes.pdf","source":"Private","sourceId":"private:%s","path":"A/notes.pdf","snippet":"Budget details"},{"id":"%s","name":"Gifts, cards.xlsx","source":"Private","sourceId":"private:alice","path":%q}],"nextCursor":"next:page"}`, id, username, workbookID, workbookPath)
 		case domainShareAPIPrefix + "/documents/" + id:
 			if username != "alice" {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
 			fmt.Fprint(w, `{"text":"indexed notes"}`)
+		case domainShareAPIPrefix + "/documents/" + workbookID:
+			fmt.Fprint(w, `{"text":""}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -101,7 +110,7 @@ func TestDomainShareListsReadsAndSearchesForTheCaller(t *testing.T) {
 	}
 
 	page, err := share.Search(ctx, "alice", "status & budget", "")
-	if err != nil || len(page.Items) != 1 || page.NextCursor != "next:page" {
+	if err != nil || len(page.Items) != 2 || page.NextCursor != "next:page" {
 		t.Fatalf("unexpected search page: %+v, %v", page, err)
 	}
 	next, err := share.Search(ctx, "alice", "status & budget", page.NextCursor)
@@ -127,6 +136,21 @@ func TestDomainShareListsReadsAndSearchesForTheCaller(t *testing.T) {
 	}
 	if _, err := share.ReadChunk(ctx, "bob", path, 8, 3); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-account indexed chunk access: %v", err)
+	}
+
+	item = page.Items[1]
+	if item.Path != "private:alice/"+workbookPath || item.TextPath != "" {
+		t.Fatalf("workbook must only advertise its original: %+v", item)
+	}
+	data, err = share.ReadOriginal(ctx, "alice", item.Path, 64)
+	if err != nil || string(data) != workbook {
+		t.Fatalf("workbook original: %q, %v", data, err)
+	}
+	if _, err := share.ReadChunk(ctx, "alice", "@document/"+workbookID, 0, 64); !errors.Is(err, ErrNoIndexedText) {
+		t.Fatalf("old text reference must distinguish unavailable text from a missing file: %v", err)
+	}
+	if _, err := share.ReadOriginal(ctx, "alice", path, 64); !errors.Is(err, ErrInvalidPath) {
+		t.Fatalf("a text reference must not be staged as an original: %v", err)
 	}
 }
 
