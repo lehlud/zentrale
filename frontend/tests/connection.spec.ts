@@ -154,7 +154,7 @@ test("authenticated reload completes slow reads during an event burst without ca
   });
   for (const reload of [false, true]) {
     if (reload) await page.reload();
-    else await page.goto("/");
+    else await page.goto("/#/projects");
     await expect.poll(() => fixture.state.configReads).toBeGreaterThan(0);
     fixture.state.projectName = reload ? "Reload updated" : "Initial updated";
     // Space events across tasks, while the first configuration read is pending.
@@ -185,7 +185,7 @@ test("raw engine frames do not reload HTTP queries; subscription snapshots updat
   page,
 }) => {
   const fixture = await connectionFixture(page);
-  await page.goto("/");
+  await page.goto("/#/projects");
   await expect(
     page.getByRole("heading", { name: "Projekte", exact: true }),
   ).toBeVisible();
@@ -426,7 +426,7 @@ test("initially offline: one notification and a recoverable loading state", asyn
   await notification.getByRole("button", { name: "Jetzt verbinden" }).click();
 
   await expect(
-    page.getByRole("heading", { name: "Projekte", exact: true }),
+    page.getByRole("heading", { name: "Neue Unterhaltung", exact: true }),
   ).toBeVisible();
   await expect(notification).toContainText("Wieder verbunden");
 });

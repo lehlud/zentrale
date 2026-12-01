@@ -25,9 +25,15 @@ export function useRoute() {
   const hash = useSyncExternalStore(subscribe, snapshot);
   const [pathname, query = ""] = hash.replace(/^#\/?/, "").split("?");
   const [requestedPage, projectId = ""] = pathname.split("/");
+  const home = pathname === "";
 
   return {
-    page: pages.has(requestedPage) ? requestedPage : "projects",
+    page: home
+      ? "chats"
+      : pages.has(requestedPage)
+        ? requestedPage
+        : "projects",
+    home,
     projectId: decodeURIComponent(projectId),
     params: new URLSearchParams(query),
   };

@@ -297,7 +297,7 @@ test("setup, configuration, agents, approvals and responsive navigation", async 
   await page.getByRole("button", { name: "Einrichtung abschließen" }).click();
 
   await expect(
-    page.getByRole("heading", { name: "Projekte", exact: true }),
+    page.getByRole("heading", { name: "Neue Unterhaltung", exact: true }),
   ).toBeVisible();
 
   await page.request.post("/graphql", {

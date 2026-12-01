@@ -22,7 +22,7 @@ export default function App() {
 
   const api = useAPI();
   const { data, error, loading } = useQuery<SessionData>(SESSION_QUERY);
-  const { page, projectId, params } = useRoute();
+  const { page, projectId, params, home } = useRoute();
   const authenticated = Boolean(data?.status.authenticated);
   const oidc = Boolean(data?.status.oidc);
   const userId = data?.status.user?.id ?? "";
@@ -83,7 +83,9 @@ export default function App() {
             ) : (
               <Projects />
             ))}
-          {page === "chats" && <ShortChats chatId={projectId} />}
+          {page === "chats" && (
+            <ShortChats chatId={projectId} persistDraft={!home} />
+          )}
           {page === "usage" &&
             (admin ? (
               <UsageDashboard />

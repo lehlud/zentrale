@@ -23,11 +23,24 @@ function chatHref(id: string) {
   return `${newChatHref}/${encodeURIComponent(id)}`;
 }
 
-export function ShortChats({ chatId }: { chatId: string }) {
-  return chatId ? <ShortChat key={chatId} chatId={chatId} /> : <NewShortChat />;
+export function ShortChats({
+  chatId,
+  persistDraft,
+}: {
+  chatId: string;
+  persistDraft: boolean;
+}) {
+  return chatId ? (
+    <ShortChat key={chatId} chatId={chatId} />
+  ) : (
+    <NewShortChat
+      key={persistDraft ? "draft" : "home"}
+      persistDraft={persistDraft}
+    />
+  );
 }
 
-function NewShortChat() {
+function NewShortChat({ persistDraft }: { persistDraft: boolean }) {
   const { t } = useI18n();
   const draftURL = location.href;
   const [choice, setChoice] = useState<ModelSelection>();
@@ -123,6 +136,7 @@ function NewShortChat() {
       </div>
       <AgentComposer
         agentId="draft-short-chat"
+        persistDraft={persistDraft}
         inputs={[]}
         following
         latest={() => {}}

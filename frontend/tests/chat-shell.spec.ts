@@ -8,12 +8,49 @@ import {
 import { mkdir } from "node:fs/promises";
 
 import {
+  adminStatus,
   agent,
   agents,
   config,
   project,
   transcript,
 } from "./fixtures/visual-data";
+
+test("the app opens a blank short chat without replacing a saved draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
+  let chatsCreated = 0;
+  const resolve = (query: string) => {
+    if (query.includes("status{")) return { status: adminStatus };
+    if (query.includes("createShortChat(")) chatsCreated++;
+    return config;
+  };
+  await installPushFixture(page, resolve);
+  await page.route("**/graphql", (route) =>
+    route.fulfill({
+      json: { data: resolve(route.request().postDataJSON().query) },
+    }),
+  );
+  const input = page.getByRole("textbox", { name: "Nachricht", exact: true });
+
+  await page.goto("/#/chats");
+  await input.fill("Gespeicherter Entwurf");
+
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Neue Unterhaltung", exact: true }),
+  ).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await input.fill("Text auf der Startseite");
+  await page.reload();
+  await expect(input).toHaveValue("");
+
+  await page.goto("/#/chats");
+  await expect(input).toHaveValue("Gespeicherter Entwurf");
+  expect(chatsCreated).toBe(0);
+});
 
 for (const mobile of [false, true]) {
   test(`chat navigation preserves drafts and creates conversations without a naming form: ${mobile ? "mobile" : "desktop"}`, async ({

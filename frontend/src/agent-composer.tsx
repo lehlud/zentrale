@@ -26,6 +26,7 @@ export const AgentComposer = memo(function AgentComposer({
   composerRef,
   autoFocus,
   draftContextWindow,
+  persistDraft = true,
   shortChat = false,
   initialChatModel,
   onShortChatStarted,
@@ -38,6 +39,7 @@ export const AgentComposer = memo(function AgentComposer({
   composerRef?: Ref<HTMLFormElement>;
   autoFocus: boolean;
   draftContextWindow?: number | null;
+  persistDraft?: boolean;
   shortChat?: boolean;
   initialChatModel?: ModelSelection;
   onShortChatStarted?: (id: string) => void;
@@ -45,7 +47,9 @@ export const AgentComposer = memo(function AgentComposer({
   const { t } = useI18n();
   const api = useAPI();
   const action = useAction();
-  const [prompt, setPrompt] = useDraft(`prompt:${agentId}`);
+  const [prompt, setPrompt] = useDraft(
+    persistDraft ? `prompt:${agentId}` : null,
+  );
   const attachments = useComposerAttachments(agentId);
   const picker = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
