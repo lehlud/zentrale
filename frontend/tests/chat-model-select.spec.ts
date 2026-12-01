@@ -25,30 +25,33 @@ const betaB = {
   providerName: "Provider B",
 };
 const presets = [alpha, betaA, betaB];
+const privateModel = {
+  id: "private-code",
+  providerId: "private-provider",
+  name: "Private Code",
+  contextWindow: 262144,
+  reasoningLevels: [],
+};
+const privateProvider = {
+  id: privateModel.providerId,
+  name: "Private",
+  personal: true,
+};
 
 test("a private model shows its catalog context limit in the chat draft", async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
-  const model = {
-    id: "private-code",
-    providerId: "private-provider",
-    name: "Private Code",
-    contextWindow: 262144,
-    reasoningLevels: [],
-  };
   function resolve(query: string) {
     if (query.includes("status{")) return { status: adminStatus };
     if (query.includes("shortChatModelOptions")) {
       return {
         shortChatModelOptions: { presets, defaults: { main: alpha } },
-        modelProviders: [
-          { id: model.providerId, name: "Private", personal: true },
-        ],
+        modelProviders: [privateProvider],
       };
     }
-    if (query.includes("models(providerId:")) return { models: [model] };
-    if (query.includes("model(providerId:")) return { model };
+    if (query.includes("models(providerId:")) return { models: [privateModel] };
+    if (query.includes("model(providerId:")) return { model: privateModel };
     return config;
   }
   await installPushFixture(page, resolve);
@@ -58,8 +61,14 @@ test("a private model shows its catalog context limit in the chat draft", async 
   });
 
   await page.goto("/#/chats");
+  await expect(
+    page.getByRole("button", { name: "Persönliches Modell", exact: true }),
+  ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Persönliches Modell", exact: true })
+    .getByRole("button", { name: "Unterhaltungsaktionen", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Persönliches Modell", exact: true })
     .click();
   const chooser = page.getByRole("dialog", { name: "Persönliches Modell" });
   await chooser.getByRole("option", { name: /Private Code/ }).click();
@@ -75,6 +84,7 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
 }) => {
   await page.addInitScript(() => localStorage.setItem("zentrale-locale", "de"));
   let active = alpha;
+  let running = true;
   const chat = {
     ...agent,
     id: "chat-model-fixture",
@@ -82,6 +92,7 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
     name: "Chat",
   };
   const mutationChoices: unknown[] = [];
+  const stoppedAgents: string[] = [];
 
   function resolve(query: string) {
     if (query.includes("status{")) return { status: adminStatus };
@@ -91,7 +102,9 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
       return {
         conversationModels: { main: active },
         conversationModelPresets: presets,
+        modelProviders: [privateProvider],
       };
+    if (query.includes("models(providerId:")) return { models: [privateModel] };
     if (query.includes("shortChat(")) return { shortChat: chat };
     if (isTranscriptQuery(query))
       return bootstrapData(
@@ -99,6 +112,7 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
         {
           agent: {
             ...chat,
+            status: running ? "running" : "stopped",
             contextWindow: active.contextWindow,
             contextTokens: 20000,
           },
@@ -119,6 +133,11 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
       mutationChoices.push(variables.choice);
       active = betaA;
       await route.fulfill({ json: { data: { setConversationModel: true } } });
+      await fixture.push();
+    } else if (query.includes("stopAgent(")) {
+      stoppedAgents.push(variables.agentId);
+      running = false;
+      await route.fulfill({ json: { data: { stopAgent: true } } });
       await fixture.push();
     } else await route.fulfill({ json: { data: resolve(query) } });
   });
@@ -167,6 +186,31 @@ test("chat model popover uses catalog names and disambiguates by provider", asyn
   expect(mutationChoices).toEqual([
     { providerId: "a", modelId: "beta-a-code", reasoningLevel: "high" },
   ]);
+
+  await expect(
+    page.getByRole("button", { name: "Stoppen", exact: true }),
+  ).toHaveCount(0);
+  const actions = page.getByRole("button", {
+    name: "Unterhaltungsaktionen",
+    exact: true,
+  });
+  await actions.click();
+  await page
+    .getByRole("menuitem", { name: "Persönliches Modell", exact: true })
+    .click();
+  const personal = page.getByRole("dialog", { name: "Persönliches Modell" });
+  await expect(
+    personal.getByRole("option", { name: /Private Code/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(personal).not.toBeVisible();
+
+  await actions.click();
+  const stop = page.getByRole("menuitem", { name: "Stoppen", exact: true });
+  await stop.click();
+  await expect.poll(() => stoppedAgents).toEqual([chat.id]);
+  await actions.click();
+  await expect(stop).toHaveCount(0);
 });
 
 test("connection toast uses the top right and aligns icon and close button at the top", async ({

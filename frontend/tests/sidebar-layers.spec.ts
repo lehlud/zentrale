@@ -139,9 +139,10 @@ for (const mobile of [false, true]) {
       animations: "disabled",
     });
     await conversation.click();
-    await expect(page).toHaveURL(
-      new RegExp(`#/projects/${project.id}\\?agent=${agent.id}`),
+    const projectConversation = new RegExp(
+      `#/projects/${project.id}\\?agent=${agent.id}`,
     );
+    await expect(page).toHaveURL(projectConversation);
     if (mobile)
       await expect(
         page.getByRole("dialog", { name: "Hauptnavigation" }),
@@ -151,6 +152,25 @@ for (const mobile of [false, true]) {
       await page
         .getByRole("button", { name: "Menü öffnen", exact: true })
         .click();
+    await expect(
+      page.getByRole("button", { name: "Neue Unterhaltung", exact: true }),
+    ).toBeVisible();
+    await chats.click();
+    await expect(history).toBeVisible();
+    await expect(page).toHaveURL(projectConversation);
+    await page
+      .getByRole("link", { name: "Neue Unterhaltung", exact: true })
+      .click();
+    await expect(page).toHaveURL(/#\/chats$/);
+    await expect(
+      page.getByRole("textbox", { name: "Nachricht", exact: true }),
+    ).toBeFocused();
+
+    if (mobile)
+      await page
+        .getByRole("button", { name: "Menü öffnen", exact: true })
+        .click();
+    await projects.click();
     await page
       .getByRole("link", { name: "Alle Projekte", exact: true })
       .click();

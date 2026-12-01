@@ -94,14 +94,15 @@ function Navigation({
   const user = useSessionUser();
   const { page, projectId } = useRoute();
   const projectList = useSidebarProjects();
-  const inProject = page === "projects" && Boolean(projectId);
-  const project = inProject
+  const routeSection = page === "projects" || page === "chats" ? page : null;
+  const [section, setSection] = useState<string>(routeSection ?? "chats");
+  const composeInProject =
+    section === "projects" && page === "projects" && Boolean(projectId);
+  const project = composeInProject
     ? projectList.data?.projects?.find((item) => item.id === projectId)
     : undefined;
   const canComposeInProject =
     project && canWriteSidebarProject(project, user?.id ?? "");
-  const routeSection = page === "projects" || page === "chats" ? page : null;
-  const [section, setSection] = useState<string>(routeSection ?? "chats");
   const collapsed = sidebar.collapsed && !sidebar.compact;
 
   useEffect(() => {
@@ -142,7 +143,7 @@ function Navigation({
               <Icon name="sidebar" className="size-5" />
             </Button>
           )}
-          {inProject ? (
+          {composeInProject ? (
             <Button
               isIconOnly
               variant="ghost"
@@ -150,7 +151,6 @@ function Navigation({
               className="size-11"
               isDisabled={!canComposeInProject}
               onPress={() => {
-                setSection("projects");
                 onNavigate?.();
                 sidebar.newConversation(projectId);
               }}

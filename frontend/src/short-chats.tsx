@@ -89,9 +89,18 @@ function NewShortChat() {
           </div>
         )}
         {privateProviders.length > 0 && (
-          <Button size="sm" variant="ghost" onPress={() => setPicking(true)}>
-            {t("Persönliches Modell")}
-          </Button>
+          <div className="ml-auto">
+            <ActionsMenu
+              label={t("Unterhaltungsaktionen")}
+              actions={[
+                {
+                  id: "personal-model",
+                  label: t("Persönliches Modell"),
+                  onAction: () => setPicking(true),
+                },
+              ]}
+            />
+          </div>
         )}
       </header>
       {picking && (

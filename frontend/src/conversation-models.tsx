@@ -1,6 +1,7 @@
-import { Button, Link, Tabs } from "@heroui/react";
-import { useState } from "react";
+import { Link, Tabs } from "@heroui/react";
+import { useState, type ReactNode } from "react";
 
+import { ActionsMenu, type MenuAction } from "./actions-menu";
 import { useAPI, useQuery } from "./api";
 import { ChatModelSelect, chatModelFields } from "./chat-model-select";
 import type { ModelChoice, ModelProvider } from "./generated";
@@ -34,20 +35,34 @@ type ChatModelData = {
 const changeModel =
   "mutation($agentId:String!,$role:String!,$choice:ModelChoiceInput!){setConversationModel(agentId:$agentId,role:$role,choice:$choice)}";
 
-export function ShortChatModelPicker({ agentId }: { agentId: string }) {
+export function ShortChatControls({
+  agentId,
+  title,
+  editableModel,
+  actions,
+  menuDisabled,
+  branchSwitcher,
+}: {
+  agentId: string;
+  title: string;
+  editableModel: boolean;
+  actions: MenuAction[];
+  menuDisabled: boolean;
+  branchSwitcher: ReactNode;
+}) {
   const { t } = useI18n();
   const api = useAPI();
   const action = useAction();
   const [personal, setPersonal] = useState(false);
-  const { data, error } = useQuery<ChatModelData>(chatModelQuery, { agentId });
-
-  if (!data?.conversationModels)
-    return error ? <Failure message={error} /> : null;
-
-  const value = data.conversationModels.main;
-  const presets = [...(data.conversationModelPresets ?? [])];
+  const { data, error } = useQuery<ChatModelData>(
+    chatModelQuery,
+    { agentId },
+    { enabled: editableModel },
+  );
+  const value = editableModel ? data?.conversationModels?.main : undefined;
+  const presets = [...(data?.conversationModelPresets ?? [])];
   if (
-    value.modelId &&
+    value?.modelId &&
     !presets.some(
       (choice) =>
         choice.providerId === value.providerId &&
@@ -57,28 +72,45 @@ export function ShortChatModelPicker({ agentId }: { agentId: string }) {
   ) {
     presets.unshift(value);
   }
-  const privateProviders = (data.modelProviders ?? []).filter(
+  const privateProviders = (data?.modelProviders ?? []).filter(
     (provider) => provider.personal,
   );
   const change = (choice: ModelSelection) =>
     action.run(() =>
       api.mutate(changeModel, { agentId, role: "main", choice }),
     );
+  const menuActions = [...actions];
+  if (value && privateProviders.length > 0) {
+    menuActions.unshift({
+      id: "personal-model",
+      label: t("Persönliches Modell"),
+      isDisabled: action.busy,
+      onAction: () => setPersonal(true),
+    });
+  }
 
   return (
-    <div className="flex min-w-0 max-w-[65%] items-center gap-1">
-      <ChatModelSelect
-        value={value}
-        presets={presets}
-        disabled={action.busy}
-        onChange={change}
-      />
-      {privateProviders.length > 0 && (
-        <Button size="sm" variant="ghost" onPress={() => setPersonal(true)}>
-          {t("Persönliches Modell")}
-        </Button>
+    <>
+      {value && (
+        <div className="min-w-0 max-w-[65%]">
+          <ChatModelSelect
+            value={value}
+            presets={presets}
+            disabled={action.busy}
+            onChange={change}
+          />
+        </div>
       )}
-      {personal && (
+      <h1 className="min-w-0 flex-1 truncate text-lg font-medium">{title}</h1>
+      {branchSwitcher}
+      {menuActions.length > 0 && (
+        <ActionsMenu
+          label={t("Unterhaltungsaktionen")}
+          actions={menuActions}
+          isDisabled={menuDisabled}
+        />
+      )}
+      {personal && value && privateProviders.length > 0 && (
         <ModelChooser
           title={t("Persönliches Modell")}
           providers={privateProviders}
@@ -87,8 +119,8 @@ export function ShortChatModelPicker({ agentId }: { agentId: string }) {
           onClose={() => setPersonal(false)}
         />
       )}
-      <Failure message={action.error} />
-    </div>
+      {editableModel && <Failure message={error || action.error} />}
+    </>
   );
 }
 

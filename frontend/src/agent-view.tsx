@@ -1,7 +1,8 @@
-import { Button, Dropdown, Label } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
 
 import { useAPI, useQuery } from "./api";
+import type { MenuAction } from "./actions-menu";
 import { AgentQuestion } from "./agent-question";
 import { ModelResponse } from "./model-response";
 import { ActivityOutput } from "./activity-details";
@@ -15,7 +16,7 @@ import { Failure, Inspect, Loading, useAction } from "./ui";
 import { JobsPanel } from "./jobs-panel";
 import { AgentControls } from "./agent-controls";
 import { AgentConversation } from "./agent-conversation";
-import { ShortChatModelPicker } from "./conversation-models";
+import { ShortChatControls } from "./conversation-models";
 import { ApproverLog } from "./approver-log";
 import { useTranscriptViewport } from "./transcript-viewport";
 import { useRoute } from "./navigation";
@@ -23,7 +24,6 @@ import { LiveAssistantResponse } from "./live-assistant-response";
 import { AgentComposer } from "./agent-composer";
 import { useStableValue } from "./stable-data";
 import { AgentGoal } from "./agent-goal";
-import { Icon } from "./icons";
 import { downloadTranscript } from "./transcript-export";
 import {
   BranchableMessage,
@@ -88,6 +88,29 @@ export function AgentView({
   const current = useStableValue(
     data?.agent ?? agents?.find((agent) => agent.id === agentId),
   );
+  const conversationActions: MenuAction[] = [];
+  if (!readOnly && current?.status === "running") {
+    conversationActions.push({
+      id: "stop",
+      label: t("Stoppen"),
+      isDisabled: action.busy,
+      onAction: () =>
+        void action.run(() =>
+          api.mutate(
+            "mutation($agentId:String!){stopAgent(agentId:$agentId)}",
+            { agentId },
+            { announce: false },
+          ),
+        ),
+    });
+  }
+  if (current) {
+    conversationActions.push({
+      id: "export-html",
+      label: t("Als HTML exportieren"),
+      onAction: exportHTML,
+    });
+  }
   const branches = useConversationBranches(agentId, current?.role === "main");
   const branchSwitcher = (
     <BranchSwitcher
@@ -222,51 +245,14 @@ export function AgentView({
           className="sticky top-0 z-10 flex min-h-16 items-center gap-3 border-b border-border bg-surface"
         >
           <SidebarToggle iconOnly />
-          {!project && !readOnly && <ShortChatModelPicker agentId={agentId} />}
-          <h1 className="min-w-0 flex-1 truncate text-lg font-medium">
-            {current?.name || t("Kurzchat")}
-          </h1>
-          {branchSwitcher}
-          {!readOnly && current?.status === "running" && (
-            <Button
-              variant="ghost"
-              onPress={() =>
-                action.run(() =>
-                  api.mutate(
-                    "mutation($agentId:String!){stopAgent(agentId:$agentId)}",
-                    { agentId },
-                    { announce: false },
-                  ),
-                )
-              }
-            >
-              {t("Stoppen")}
-            </Button>
-          )}
-          {current && (
-            <Dropdown>
-              <Button
-                isIconOnly
-                variant="ghost"
-                className="min-h-11 min-w-11 shrink-0"
-                aria-label={t("Unterhaltungsaktionen")}
-                isDisabled={exportAction.busy}
-              >
-                <Icon name="more" className="size-5" />
-              </Button>
-              <Dropdown.Popover placement="bottom end">
-                <Dropdown.Menu aria-label={t("Unterhaltungsaktionen")}>
-                  <Dropdown.Item
-                    id="export-html"
-                    className="min-h-11"
-                    onAction={exportHTML}
-                  >
-                    <Label>{t("Als HTML exportieren")}</Label>
-                  </Dropdown.Item>
-                </Dropdown.Menu>
-              </Dropdown.Popover>
-            </Dropdown>
-          )}
+          <ShortChatControls
+            agentId={agentId}
+            title={current?.name || t("Kurzchat")}
+            editableModel={!project && !readOnly}
+            actions={conversationActions}
+            menuDisabled={exportAction.busy}
+            branchSwitcher={branchSwitcher}
+          />
         </header>
       )}
       {readOnly && data?.goal && current?.role === "main" && (
