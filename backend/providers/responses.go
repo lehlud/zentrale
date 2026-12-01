@@ -78,18 +78,14 @@ func (client *HTTPClient) responses(ctx context.Context, request Request) (Resul
 			"type": "json_schema", "name": "zentrale_approval", "strict": true, "schema": request.OutputSchema,
 		}}
 	}
-	// Keep the unmarked request for a narrowly scoped unsupported-parameter
-	// fallback. Do not retry unrelated model/authentication/quota errors.
-	unmarked, _ := json.Marshal(body)
+	unmarked := body
 	if !request.SingleAttempt && client.useResponsesBreakpoints(request) {
-		addResponsesBreakpoints(body)
+		body = withResponsesBreakpoints(body)
 	}
 	data, err := client.responsesTransport(ctx, request, body)
 	if err != nil && !published && body["prompt_cache_options"] != nil && rejectedCacheOption(err) {
 		client.disableFeature(request, "cache")
-		body = nil
-		_ = json.Unmarshal(unmarked, &body)
-		data, err = client.responsesTransport(ctx, request, body)
+		data, err = client.responsesTransport(ctx, request, unmarked)
 	}
 	if err != nil {
 		return Result{}, err

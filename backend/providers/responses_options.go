@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,23 +73,35 @@ func (client *HTTPClient) useResponsesBreakpoints(request Request) bool {
 // Only the first two eligible messages are marked, so appending conversation
 // never removes an old marker and rewrites the prefix. Implicit caching remains
 // enabled for the changing tail. Native reasoning/checkpoints stay untouched.
-func addResponsesBreakpoints(body map[string]any) {
+func withResponsesBreakpoints(body map[string]any) map[string]any {
+	input := asArray(body["input"])
+	var annotated []any
 	marked := 0
-	for _, raw := range asArray(body["input"]) {
+	for index, raw := range input {
 		item := asObject(raw)
 		role := asString(item["role"])
 		if role != "user" && role != "developer" {
 			continue
 		}
+		content := asArray(item["content"])
 		if text, ok := item["content"].(string); ok {
-			item["content"] = []any{map[string]any{"type": "input_text", "text": text}}
+			content = []any{map[string]any{"type": "input_text", "text": text}}
 		}
-		for _, rawPart := range asArray(item["content"]) {
+		for partIndex, rawPart := range content {
 			part := asObject(rawPart)
 			if asString(part["type"]) != "input_text" {
 				continue
 			}
+			if annotated == nil {
+				annotated = slices.Clone(input)
+			}
+			part = maps.Clone(part)
 			part["prompt_cache_breakpoint"] = map[string]any{"mode": "explicit"}
+			content = slices.Clone(content)
+			content[partIndex] = part
+			item = maps.Clone(item)
+			item["content"] = content
+			annotated[index] = item
 			marked++
 			break
 		}
@@ -95,9 +109,13 @@ func addResponsesBreakpoints(body map[string]any) {
 			break
 		}
 	}
-	if marked > 0 {
-		body["prompt_cache_options"] = map[string]any{"mode": "implicit"}
+	if annotated == nil {
+		return body
 	}
+	body = maps.Clone(body)
+	body["input"] = annotated
+	body["prompt_cache_options"] = map[string]any{"mode": "implicit"}
+	return body
 }
 
 func rejectedCacheOption(failure error) bool {

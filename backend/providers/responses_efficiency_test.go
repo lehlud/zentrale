@@ -468,6 +468,45 @@ func TestResponsesCacheBoundariesAreStableAndUnsupportedParametersFallBack(t *te
 	}
 }
 
+func TestResponsesBreakpointsPreserveUnmarkedBody(t *testing.T) {
+	body := map[string]any{"input": []any{
+		map[string]any{"role": "user", "content": "original user message"},
+		map[string]any{"role": "developer", "content": []any{map[string]any{"type": "input_text", "text": "instructions"}}},
+		map[string]any{"type": "function_call_output", "call_id": "latest", "output": "saved output"},
+	}}
+	original := encodeWire(body)
+	decorated := withResponsesBreakpoints(body)
+	if encodeWire(body) != original || strings.Count(encodeWire(decorated), `"prompt_cache_breakpoint"`) != 2 {
+		t.Fatal("breakpoint decoration changed the fallback body or missed the cache boundaries")
+	}
+	if asArray(decorated["input"])[2].(map[string]any)["output"] != "saved output" {
+		t.Fatal("decoration modified a tool result")
+	}
+}
+
+func BenchmarkResponsesCacheBreakpoints(b *testing.B) {
+	request := socketFixtureRequest("http://localhost")
+	for index := range 24 {
+		request.Messages = append(request.Messages, domain.Message{Role: "tool", CallID: fmt.Sprint(index), Content: strings.Repeat("tool output\n", 1024)})
+	}
+	body := map[string]any{"input": responsesInput(request.Messages)}
+	b.Run("with_serialized_fallback", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := json.Marshal(body); err != nil {
+				b.Fatal(err)
+			}
+			_ = withResponsesBreakpoints(body)
+		}
+	})
+	b.Run("copy_on_write", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = withResponsesBreakpoints(body)
+		}
+	})
+}
+
 func TestResponsesCacheAutoIsLimitedToKnownPublicRoutes(t *testing.T) {
 	client := New()
 	request := socketFixtureRequest("https://api.openai.com/v1")
