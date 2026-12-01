@@ -319,6 +319,7 @@ export type InferenceTrace = {
   providerId: string;
   purpose: string;
   reasoningLevel: string;
+  repeatedToolObservation: boolean;
   sharedMessages: number;
   tokensKnown: boolean;
 };
