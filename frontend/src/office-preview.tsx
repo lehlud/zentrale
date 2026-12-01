@@ -271,7 +271,12 @@ async function convertOfficeFile(
         return converter;
       });
       void Promise.all([runtime, documentBytes(url, request.signal)])
-        .then(([converter, bytes]) => {
+        .then(async ([converter, bytes]) => {
+          if (extension === "xlsx") {
+            const { prepareXlsxPreview } = await import("./xlsx-preview");
+            request.signal.throwIfAborted();
+            bytes = prepareXlsxPreview(bytes);
+          }
           request.signal.throwIfAborted();
           converter.postMessage({ extension, bytes }, [bytes]);
         })

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Message } from "../src/generated";
@@ -119,6 +120,79 @@ test("an image attachment opens in a dialog, not a new tab", async ({
 });
 
 const fixtureDirectory = process.env.ZENTRALE_OFFICE_FIXTURES;
+
+test("the XLSX preview stages distinct cell values for EuroOffice", async ({
+  page,
+}) => {
+  const sheet = "xl/worksheets/contact-list.xml";
+  const spreadsheet =
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const bytes = Buffer.from(
+    zipSync({
+      "[Content_Types].xml": strToU8(
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+      ),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/contact-list.xml"/></Relationships>',
+      ),
+      [sheet]: strToU8(
+        `<worksheet xmlns="${spreadsheet}"><sheetData><row r="3"><c r="A3" t="inlineStr"><is><t>Firma</t></is></c><c r="B3" s="1" t="n"/><c r="C3" s="1" t="inlineStr"><is><t>Beispiel &amp; Sohn</t></is></c><c r="D3" t="inlineStr"><is><t>01234</t></is></c></row></sheetData></worksheet>`,
+      ),
+      "xl/styles.xml": strToU8(`<styleSheet xmlns="${spreadsheet}"/>`),
+    }),
+  );
+  await page.route("**/office/VERSION", (route) =>
+    route.fulfill({ contentType: "text/plain", body: "" }),
+  );
+  await page.route("**/office/x2t/preview-worker.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "self.onmessage = () => {};",
+    }),
+  );
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, options) {
+      if (message.extension === "xlsx") {
+        Object.assign(window, {
+          previewBytes: Array.from(new Uint8Array(message.bytes)),
+        });
+      }
+      Reflect.apply(send, this, [message, options]);
+    };
+  });
+  await page.route(
+    (url) => url.pathname === `/attachments/${chat.id}/workbook`,
+    (route) =>
+      route.fulfill({ contentType: "application/octet-stream", body: bytes }),
+  );
+  await openChat(page, [
+    attachment(
+      "workbook",
+      "mappe.xlsx",
+      "application/octet-stream",
+      bytes.length,
+    ),
+  ]);
+  await page.getByRole("button", { name: "mappe.xlsx", exact: true }).click();
+  const conversion = await page.waitForFunction(
+    () => (window as Window & { previewBytes?: number[] }).previewBytes,
+    undefined,
+    { timeout: 10_000 },
+  );
+  const parts = unzipSync(Uint8Array.from((await conversion.jsonValue())!));
+  const worksheet = strFromU8(parts[sheet]);
+  expect(worksheet).toContain('<c r="A3" t="s"><v>0</v></c>');
+  expect(worksheet).toContain('<c r="B3" s="1" t="n"/>');
+  expect(worksheet).toContain('<c r="C3" s="1" t="s"><v>1</v></c>');
+  expect(worksheet).toContain('<c r="D3" t="s"><v>2</v></c>');
+  expect(strFromU8(parts["xl/sharedStrings.xml"])).toContain(
+    "<si><t>Firma</t></si><si><t>Beispiel &amp; Sohn</t></si><si><t>01234</t></si>",
+  );
+  expect(strFromU8(parts["xl/styles.xml"])).toBe(
+    `<styleSheet xmlns="${spreadsheet}"/>`,
+  );
+});
 
 test("versioned Office assets are reused from the browser cache after a reload", async ({
   page,
