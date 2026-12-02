@@ -58,6 +58,7 @@ type ProjectHistory struct {
 
 // Read the recent suffix and the older records needed for instruction retention
 // in one SQLite snapshot. The audit transcript stays available for explicit reads.
+// The sparse instruction index keeps the older tool payloads out of this scan.
 func (i *Instance) ProjectHistory(ctx context.Context, agentID string, floor, limit int, includeEvents bool) (ProjectHistory, error) {
 	var history ProjectHistory
 	if i == nil || i.Closed() {
@@ -65,7 +66,7 @@ func (i *Instance) ProjectHistory(ctx context.Context, agentID string, floor, li
 	}
 	rows, err := i.readDB().QueryContext(ctx, `
 		WITH recent AS MATERIALIZED (
-			SELECT data, created_at, id FROM resources
+			SELECT created_at, id FROM resources
 			WHERE kind='message' AND parent_id=:agent
 			ORDER BY created_at DESC, id DESC LIMIT :limit
 		), first_recent AS (
@@ -75,17 +76,18 @@ func (i *Instance) ProjectHistory(ctx context.Context, agentID string, floor, li
 			WHERE kind='message' AND parent_id=:agent
 			ORDER BY created_at, id LIMIT 1 OFFSET :floor
 		), selected AS (
-			SELECT data, created_at, id, 1 AS recent FROM recent
+			SELECT created_at, id, 1 AS recent FROM recent
 			UNION ALL
-			SELECT data, created_at, id, 0 FROM resources
+			SELECT created_at, id, 0 FROM resources INDEXED BY resource_message_instruction
 			WHERE kind='message' AND parent_id=:agent
 			AND (created_at, id)>=(SELECT created_at, id FROM floor)
 			AND (created_at, id)<(SELECT created_at, id FROM first_recent)
-			AND (data->>'role'='user' OR (:events AND data->>'role'='event'))
+			AND `+instructionMessageRoles+` AND (:events OR data->>'role'='user')
 		)
-		SELECT data, recent, (
+		SELECT resources.data, selected.recent, (
 			SELECT count(*) FROM resources WHERE kind='message' AND parent_id=:agent
-		) FROM selected ORDER BY created_at, id`,
+		) FROM selected JOIN resources ON resources.kind='message' AND resources.id=selected.id
+		ORDER BY selected.created_at, selected.id`,
 		sql.Named("agent", agentID), sql.Named("limit", limit), sql.Named("floor", floor), sql.Named("events", includeEvents))
 	if err != nil {
 		return history, err

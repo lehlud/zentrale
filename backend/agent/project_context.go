@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lklehnert/zentrale/domain"
 )
@@ -18,6 +19,26 @@ type projectPromptKey struct{}
 type projectPrompt struct {
 	start int
 	limit int // Smaller input budget after an explicit context-limit rejection.
+
+	observationAnchors []string
+	wire               map[string]*projectWireMetadata
+	wireBytes          int
+}
+
+// Keep a diagnostic next to the results that produced it. Removing it from
+// the middle of the next request would invalidate the provider's prefix.
+func (prompt *projectPrompt) withObservations(messages []domain.Message) []domain.Message {
+	if prompt == nil || len(prompt.observationAnchors) == 0 {
+		return messages
+	}
+	result := make([]domain.Message, 0, len(messages)+len(prompt.observationAnchors))
+	for _, message := range messages {
+		result = append(result, message)
+		if message.Role == "tool" && slices.Contains(prompt.observationAnchors, message.ID) {
+			result = append(result, domain.Message{Role: "context", Content: projectObservationNotice})
+		}
+	}
+	return result
 }
 
 func (engine *Engine) prepareProjectContext(ctx context.Context, agent domain.Agent, configuration inferenceConfig, overhead int) (domain.Agent, []domain.Message, error) {
@@ -66,6 +87,7 @@ func recentProjectContext(
 	window, overhead, offset int,
 	prompt *projectPrompt,
 ) ([]domain.Message, error) {
+	prompt.retainRecentWire(history, nativeWire)
 	var checkpoint []domain.Message
 	if nativeWire != "" {
 		checkpoint = append(checkpoint, domain.Message{Role: "context", Wire: nativeWire})
@@ -80,7 +102,7 @@ func recentProjectContext(
 	if prompt != nil && prompt.limit > 0 {
 		budget = min(budget, prompt.limit)
 	}
-	budget -= estimatedMessageTokens(checkpoint)
+	budget -= estimateMessageTokens(checkpoint, prompt)
 	recentBudget := min(max(recentProjectTokenLimit, window/8), maximumRecentProjectTokens)
 	initialMessages := recentProjectMessageLimit
 	if prompt != nil {
@@ -102,11 +124,12 @@ func recentProjectContext(
 			advance = max(1, (len(history)-boundary)/3)
 		}
 		recent := modelHistory(history[boundary:], window)
-		if estimatedMessageTokens(recent) > recentBudget {
+		if estimateMessageTokens(recent, prompt) > recentBudget {
 			continue
 		}
-		view := restoreConversationBoundary(runtimeContextView(history, recent, boundary, snapshots))
-		cost := estimatedMessageTokens(view)
+		view := runtimeContextView(history, recent, boundary, snapshots)
+		view = prompt.withObservations(restoreConversationBoundaryWithCalls(view, prompt.callIdentities))
+		cost := estimateMessageTokens(view, prompt)
 		if cost > budget {
 			continue
 		}
@@ -123,7 +146,7 @@ func recentProjectContext(
 				}
 			}
 		}
-		if cost+estimatedMessageTokens(originals) > budget {
+		if cost+estimateMessageTokens(originals, prompt) > budget {
 			continue
 		}
 		if prompt != nil {

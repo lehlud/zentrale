@@ -21,7 +21,7 @@ func TestToolPolicyPreservesReviewAndDiscoveryBoundaries(t *testing.T) {
 			machine_select resource_list storage_list storage_quota subagent steer_agent
 			inspect_agent question_answer huggingface_files huggingface_download`,
 		reviewReadSnapshot: `read_file`,
-		reviewInHandler:    `view_image write_stdin mcp_connect mcp_list mcp_tools mcp_call mcp_disconnect humanize_text run_hosted_model`,
+		reviewInHandler:    `inspect_workspace view_image write_stdin mcp_connect mcp_list mcp_tools mcp_call mcp_disconnect humanize_text run_hosted_model`,
 		reviewNone: `code_mode tool_search approval_clarify context_clear context_rotate
 			context_compact instructions_read update_plan create_goal get_goal update_goal
 			tool_output thread_history teamwork note_save note_list note_read note_delete question_ask question_list

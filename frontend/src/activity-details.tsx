@@ -22,6 +22,7 @@ const toolLabels: Record<string, string> = {
   write_stdin: "Prozess fortsetzen",
   python: "Python ausführen",
   read_file: "Datei lesen",
+  inspect_workspace: "Projektdateien prüfen",
   view_image: "Bild ansehen",
   deliver_file: "Datei bereitstellen",
   write_file: "Datei schreiben",

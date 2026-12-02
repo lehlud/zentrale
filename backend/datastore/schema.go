@@ -5,6 +5,8 @@ import (
 	"fmt"
 )
 
+const instructionMessageRoles = "(data->>'role'='user' OR data->>'role'='event')"
+
 // One unreleased application, one current schema. There are no historical
 // upgrade or downgrade paths. Opening an existing current database is idempotent;
 // an incompatible development schema fails without changing or deleting data.
@@ -66,6 +68,8 @@ CREATE TABLE IF NOT EXISTS resources (
     PRIMARY KEY(kind, id)
 );
 CREATE INDEX IF NOT EXISTS resource_parent ON resources(kind,parent_id,created_at,id);
+CREATE INDEX IF NOT EXISTS resource_message_instruction ON resources(parent_id,created_at,id)
+    WHERE kind='message' AND ` + instructionMessageRoles + `;
 CREATE INDEX IF NOT EXISTS resource_owner ON resources(parent_id,kind);
 CREATE INDEX IF NOT EXISTS resource_agent ON resources(json_extract(data,'$.agentId'));
 CREATE INDEX IF NOT EXISTS resource_project ON resources(json_extract(data,'$.projectId'));

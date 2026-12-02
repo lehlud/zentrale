@@ -21,19 +21,32 @@ var fileScript string
 //go:embed scripts/patch.py
 var patchScript string
 
+//go:embed scripts/workspace_inspection.py
+var workspaceInspectionScript string
+
 // Include connection, VM preparation and helper I/O, not only the final read.
 // A stalled filesystem must not pin the agent (or its reviewer) indefinitely.
 const fileOperationTimeout = 60 * time.Second
 
+const patchPreviewAction = "preview_patch"
+
+type reviewedPatchKey struct{}
+
 func fileOperationScript(action string) string {
-	if action != "apply_patch" {
+	var operation string
+	switch action {
+	case "apply_patch", patchPreviewAction:
+		operation = patchScript
+	case workspaceInspectionAction:
+		operation = workspaceInspectionScript
+	default:
 		return fileScript
 	}
-	// Keep the helper library's CLI inactive while loading the patch CLI.
+	// Keep the helper library's CLI inactive while loading the operation.
 	return "import sys, types\n" +
 		"file_helpers = types.ModuleType('zentrale_files')\n" +
 		"exec(" + JSON(fileScript) + ", file_helpers.__dict__)\n" +
-		"sys.modules['zentrale_files'] = file_helpers\n" + patchScript
+		"sys.modules['zentrale_files'] = file_helpers\n" + operation
 }
 
 func fileReadOptions(arguments map[string]any) (map[string]int, error) {
@@ -90,7 +103,7 @@ func (engine *Engine) fileOperation(
 	defer func() {
 		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			warning := ""
-			if phase == "remote helper" && action != "read_file" && action != "list_files" && action != "view_image" {
+			if phase == "remote helper" && action != "read_file" && action != "list_files" && action != "view_image" && action != workspaceInspectionAction && action != patchPreviewAction {
 				warning = "; changes may already have been applied: read affected files before retrying"
 			}
 			err = fmt.Errorf("%s timed out during %s%s: %w", action, phase, warning, ctx.Err())
@@ -106,12 +119,13 @@ func (engine *Engine) fileOperation(
 	script := fileOperationScript(action)
 	payload := remote.Encode(stringArg(args, "content"))
 
-	if action == "apply_patch" {
+	if action == "apply_patch" || action == patchPreviewAction {
 		payload = stringArg(args, "input")
 		if len(payload) > 1024*1024 || !noSecrets(payload) {
 			return nil, errors.New("patch exceeds 1 MiB or contains invalid characters")
 		}
-
+	} else if action == workspaceInspectionAction {
+		payload = JSON(args["items"])
 	}
 
 	target := stringArg(args, "machineId")
@@ -148,6 +162,9 @@ func (engine *Engine) fileOperation(
 		command = "python3 -I -c " + remote.Quote(script) +
 			" '.' \"$TMPDIR\" " + filenameArgument +
 			" " + remote.Quote(action) + " '-' " + remote.Quote(JSON(options))
+		if fingerprint, ok := ctx.Value(reviewedPatchKey{}).(string); action == "apply_patch" && ok {
+			command += " " + remote.Quote(fingerprint)
+		}
 	} else {
 		guestImagePath = filename
 		if relative, err := remote.WorkspaceRelative(project.Directory, filename); err == nil && relative != "." {
@@ -172,7 +189,7 @@ func (engine *Engine) fileOperation(
 	command, level, err := engine.sandbox(ctx, connection, machine, remote.Execution{
 		AgentID:   agentRecord.ID,
 		ProjectID: project.ID,
-		Tooling:   image == nil,
+		Tooling:   image == nil && action != workspaceInspectionAction,
 
 		Workspace: project.Directory,
 
@@ -187,6 +204,9 @@ func (engine *Engine) fileOperation(
 	})
 	if err != nil {
 		return nil, err
+	}
+	if action == workspaceInspectionAction && level != remote.SandboxMicroVM && level != remote.SandboxBubblewrap {
+		return nil, errors.New("inspect_workspace requires a configured sandbox; use individually reviewed reads on this machine")
 	}
 
 	if err := engine.rememberExecutionSandbox(machine, level, outside); err != nil {
@@ -358,6 +378,40 @@ func (engine *Engine) approvedRead(
 	delete(data, "sha256")
 
 	return data, nil
+}
+
+func (engine *Engine) reviewAndApplyPatch(ctx context.Context, agent domain.Agent, request interaction) (any, error) {
+	revision := engine.instructionRevision(agent.ProjectID)
+	patch := stringArg(request.Arguments, "input")
+	// Add-only patches already show their entire contents. For updates, read
+	// the nearby unchanged lines once instead of paying for a reviewer round
+	// to request them. Invalid hunks fail before spending a review request.
+	if strings.Contains(patch, "\n*** Update File: ") {
+		preview, err := engine.file(ctx, agent, patchPreviewAction, request.Arguments, false, false)
+		if err != nil {
+			return nil, err
+		}
+		fingerprint := stringArg(preview, "fingerprint")
+		if fingerprint == "" {
+			return nil, errors.New("patch preview did not provide a workspace fingerprint")
+		}
+		request.patchPreview = preview["files"]
+		ctx = context.WithValue(ctx, reviewedPatchKey{}, fingerprint)
+	}
+	if engine.instructionRevision(agent.ProjectID) != revision {
+		return nil, errors.New("user instructions changed; request the patch again")
+	}
+
+	if _, err := engine.approve(ctx, agent, request); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if engine.instructionRevision(agent.ProjectID) != revision {
+		return nil, errors.New("user instructions changed; request the patch again")
+	}
+	return engine.runTool(ctx, agent, request)
 }
 
 func noSecrets(s string) bool {

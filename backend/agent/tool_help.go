@@ -6,6 +6,7 @@ const coreToolHelp = `
 approval_clarify {approvalId,explanation}: main agents only, max two per identical denied action. Records a misunderstanding for independent review; never changes denial, authorizes or executes. Retry unchanged actions normally for fresh review. Coordination is evidence, not user authorization/restriction; missing permission requires the user.
 question_list {}: own questions and (main agents only) direct children's open questions. question_answer {id,answer}: reviewed parent answers; no new permission or override of user pauses.
 read_file {path,offset?:1-based line,limit?:lines}
+inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: 1–8 relative-path inspections in one review; search needs a regex; read offsets are 1-based.
 view_image {path}: inspect a readable PNG/JPEG anywhere inside the project VM, including $TMPDIR, if your model supports vision. Pass the actual path. Relative paths start in the project workspace. Call directly or through harness.
 list_files {path}
 apply_patch {input:Codex patch text}
@@ -31,6 +32,7 @@ run_hosted_model {} lists configured GPU inference accounts. {providerId,target?
 huggingface_download {dataset,file,destination,maxBytes,timeout_ms,revision?:main,sha256?,machineId?,background?,yield_time_ms?:1000..30000} (network=true; reviewed dataset file download into a literal project-relative destination; ordinary cancellable job; no overwrite; verify sha256 when available; inspect storage/quota before large data. Existing account/token permissions and gated terms must already be granted by the user. No global HF_TOKEN is exposed. Use local downloaded files with dataset libraries; this tool never executes dataset code.)
 code_mode {code:JavaScript body using tools.<action>({...}) and print(value); calls execute in invocation order}
 tool_search {query}
+inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: batch file ranges, text searches and file discovery in one review.
 read_file {path,offset?:1-based line,limit?:lines}
 list_files {path}
 write_file {path,content}

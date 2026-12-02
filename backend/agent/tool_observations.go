@@ -13,10 +13,9 @@ const (
 	projectObservationWindow = 16
 	projectObservationBytes  = 32 * 1024
 	projectObservationLines  = 256
-	projectObservationNotice = "Harness observation: Several consecutive tool results mostly repeated lines from earlier results in this turn. " +
-		"Reuse the earlier results or retrieve a specific missing excerpt with tool_output. For an implementation task, make and test a focused change when the evidence supports it. " +
-		"If uncertainty remains, name what would resolve it and run that specific check. If waiting on an existing job, use job_wait. " +
-		"Keep verified findings and the next step in a note if work will continue across more tool rounds."
+	projectObservationNotice = "Harness observation: The preceding tool results largely duplicated earlier evidence. " +
+		"Reuse it if still current, or use tool_output for a missing excerpt. " +
+		"Make and test the focused change when the evidence is sufficient. For a running job, use job_wait."
 )
 
 var observationLineNumber = regexp.MustCompile(`^(?:[^:\s]+:)?[0-9]+(?::|-|\t)\s*`)
@@ -29,8 +28,8 @@ type projectObservations struct {
 }
 
 // Match the output even when shell arguments or reported line numbers change.
-// This only informs the next inference. Tool execution and review still use
-// the original request, and the complete result stays in the transcript.
+// The model can use this feedback while the relevant results are in scope.
+// The original request and complete result stay in the transcript.
 func observeProjectToolResult(ctx context.Context, action string, result any) {
 	state, _ := ctx.Value(toolFeedbackKey{}).(*toolFeedback)
 	values, ok := result.(map[string]any)
@@ -97,18 +96,28 @@ func (observations *projectObservations) record(output string) {
 	}
 }
 
-func projectObservationFeedback(ctx context.Context) []domain.Message {
+func takeProjectObservation(ctx context.Context) bool {
 	state, _ := ctx.Value(toolFeedbackKey{}).(*toolFeedback)
 	if state == nil {
-		return nil
+		return false
 	}
 	state.mutex.Lock()
 	defer state.mutex.Unlock()
-	if !state.observations.notify {
-		return nil
-	}
+	notify := state.observations.notify
 	state.observations.notify = false
-	return []domain.Message{{Role: "context", Content: projectObservationNotice}}
+	return notify
+}
+
+func anchorProjectObservation(ctx context.Context, messageID string) {
+	prompt, _ := ctx.Value(projectPromptKey{}).(*projectPrompt)
+	if prompt == nil || messageID == "" || !takeProjectObservation(ctx) {
+		return
+	}
+	anchors := prompt.observationAnchors
+	if len(anchors) == recentProjectMessageLimit {
+		anchors = anchors[1:]
+	}
+	prompt.observationAnchors = append(anchors, messageID)
 }
 
 func resetProjectObservations(ctx context.Context) {

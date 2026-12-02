@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -19,16 +18,38 @@ var errSocketUnsupported = errors.New("Responses WebSocket is unavailable")
 
 const responsesSocketExpiredMessage = "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue."
 
-// A socket belongs to one turn and account/model/thread. Only hashes of prior
-// items are retained locally; server response IDs never enter stored history.
+type responsesConnectionOwner struct {
+	provider [32]byte
+	effort   string
+	thread   string
+}
+
+// Continuation state belongs to one turn and account/model/thread. A review
+// can hand off the connection alone. Response IDs never enter stored history.
 type responsesSocket struct {
 	mutex      sync.Mutex
 	connection *websocket.Conn
 	idle       *time.Timer
-	owner      [32]byte
+	client     *HTTPClient
+	owner      responsesConnectionOwner
 	options    [32]byte
 	prefix     [][32]byte
 	responseID string
+}
+
+func (socket *responsesSocket) parkReviewConnection(slot *responsesReviewSocket) {
+	socket.mutex.Lock()
+	defer socket.mutex.Unlock()
+
+	// The idle timer is installed only after a complete provider response.
+	if socket.idle != nil && socket.connection != nil {
+		socket.idle.Stop()
+		slot.park(socket.client, socket.owner, socket.connection)
+		socket.connection = nil
+	} else if socket.connection != nil {
+		_ = socket.connection.Close()
+		socket.connection = nil
+	}
 }
 
 func (socket *responsesSocket) close() {
@@ -68,21 +89,37 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 	}
 	defer func() { <-turn.wsGate }()
 	turn.wsMutex.Lock()
+	if turn.closed {
+		turn.wsMutex.Unlock()
+		return nil, errors.New("Responses turn is closed")
+	}
 	if turn.socket == nil {
 		turn.socket = &responsesSocket{}
 	}
 	socket := turn.socket
 	turn.wsMutex.Unlock()
-	owner := sha256.Sum256([]byte(fmt.Sprintf("%x:%s", responsesOwner(request), request.CacheKey)))
+	owner := responsesConnectionOwner{provider: responsesOwner(request), effort: request.ReasoningLevel, thread: request.CacheKey}
 	socket.mutex.Lock()
 	if socket.idle != nil {
 		socket.idle.Stop()
 	}
-	sameOwner := socket.owner == owner
+	sameOwner := socket.owner == owner && socket.client == client
 	socket.mutex.Unlock()
 	if !sameOwner {
 		socket.close()
-		socket.owner = owner
+		socket.client, socket.owner = client, owner
+		socket.prefix, socket.responseID = nil, ""
+	}
+	borrowed := false
+	if turn.reviewParent != nil && request.CacheKey != "" {
+		socket.mutex.Lock()
+		if socket.connection == nil {
+			socket.connection = turn.reviewParent.take(client, owner)
+			borrowed = socket.connection != nil
+		}
+		socket.mutex.Unlock()
+	}
+	if borrowed {
 		socket.prefix, socket.responseID = nil, ""
 	}
 
@@ -148,6 +185,7 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		var responseError *ResponseError
 		// These errors require a new socket with the full prepared input.
 		reconnect := errors.As(failure, &responseError) && responsesSocketNeedsReconnect(responseError, canContinue)
+		reconnect = reconnect || borrowed && attempt == 0 && !published && errors.Is(failure, errStreamInterrupted)
 		canContinue = false
 		if errors.Is(failure, errSocketUnsupported) || ctx.Err() != nil {
 			return nil, failure

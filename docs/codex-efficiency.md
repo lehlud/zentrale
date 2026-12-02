@@ -528,7 +528,11 @@ Versuch auch an ausdrücklich konfigurierten Gateways. Nicht unterstützte
 Handshake-/Protokollvarianten fallen auf HTTP zurück. Benutzereigene
 HTTP-Transportgrenzen werden dabei nicht umgangen.
 
-Ein Socket gehört zu einem Turn, Konto/Token, Modell und Thread. Nur wenn alle
+Der WebSocket für den Hauptagenten gehört zu einem Turn, Konto/Token, Modell
+und Thread. Aufeinanderfolgende Freigaben innerhalb desselben Agententurns
+können die Verbindung bei gleicher Identität bis zu 30 Sekunden wiederverwenden.
+Jede Freigabe beginnt mit dem vollständigen aktuellen Prüfkontext und eigener
+Routing- und Fortsetzungslogik. Nur wenn alle
 Requestoptionen und der gesamte bisherige Input-/Output-Präfix passen, werden
 `previous_response_id` und neue Einträge gesendet. Geänderte Konfiguration,
 Kontextkürzung oder verlorener Serverzustand benötigen vollständigen vorbereiteten

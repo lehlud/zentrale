@@ -18,10 +18,15 @@ type responsesTurn struct {
 	wsGate  chan struct{}
 	wsMutex sync.Mutex
 	socket  *responsesSocket
-	mutex   sync.Mutex
-	owner   [32]byte
-	state   string
-	epoch   uint64
+	closed  bool
+
+	reviewSocket responsesReviewSocket
+	reviewParent *responsesReviewSocket
+
+	mutex sync.Mutex
+	owner [32]byte
+	state string
+	epoch uint64
 }
 
 type responsesRoute struct {
@@ -37,8 +42,19 @@ func WithResponsesTurn(ctx context.Context) context.Context {
 	return context.WithValue(ctx, responsesTurnKey{}, &responsesTurn{wsGate: make(chan struct{}, 1)})
 }
 
-// Call at a turn/review boundary; close the transport without discarding any
-// persisted conversation. A later turn starts from its full prepared context.
+// WithReviewResponsesTurn gives an independent approval its own routing and
+// continuation state, with a connection lease scoped to its worker turn.
+func WithReviewResponsesTurn(ctx context.Context) context.Context {
+	parent, _ := ctx.Value(responsesTurnKey{}).(*responsesTurn)
+	turn := &responsesTurn{wsGate: make(chan struct{}, 1)}
+	if parent != nil {
+		turn.reviewParent = &parent.reviewSocket
+	}
+	return context.WithValue(ctx, responsesTurnKey{}, turn)
+}
+
+// Call at a turn/review boundary. A completed review can return its connection
+// to the worker turn. Every new review starts with full prepared context.
 func CloseResponsesTurn(ctx context.Context) {
 	if ctx == nil {
 		return
@@ -49,9 +65,22 @@ func CloseResponsesTurn(ctx context.Context) {
 	}
 	turn.wsMutex.Lock()
 	defer turn.wsMutex.Unlock()
-	if turn.socket != nil {
-		turn.socket.close()
+	turn.closed = true
+	turn.reviewSocket.close()
+	if turn.socket == nil {
+		return
 	}
+	if turn.reviewParent != nil && ctx.Err() == nil {
+		select {
+		case turn.wsGate <- struct{}{}:
+			turn.socket.parkReviewConnection(turn.reviewParent)
+			<-turn.wsGate
+			return
+		default:
+			// A caller closing an active turn must interrupt the request.
+		}
+	}
+	turn.socket.close()
 }
 
 func bindResponsesRoute(request *http.Request, configuration domain.Provider, body map[string]any) *http.Request {

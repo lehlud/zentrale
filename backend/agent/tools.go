@@ -24,7 +24,7 @@ const (
 	reviewRequired toolReview = iota
 	reviewNone
 	reviewReadSnapshot
-	reviewInHandler // Input/MCP need session- or connection-specific approval.
+	reviewInHandler // The handler supplies tool-specific approval evidence.
 )
 
 // One policy catalog drives dispatch, command-lifetime validation and code-mode
@@ -68,6 +68,8 @@ var toolPolicies = map[string]toolPolicy{
 	"mcp_disconnect":       {Review: reviewInHandler},
 	humanizerAction:        {Review: reviewInHandler, HideInCodeMode: true},
 	hostedModelAction:      {Review: reviewInHandler},
+
+	workspaceInspectionAction: {Review: reviewInHandler},
 
 	"code_mode":         {Review: reviewNone, HideInCodeMode: true},
 	"tool_search":       {Review: reviewNone, HideInCodeMode: true},
@@ -152,6 +154,9 @@ func (engine *Engine) dispatch(ctx context.Context, agentRecord domain.Agent, ca
 			result, err := engine.approvedRead(ctx, agentRecord, request.Arguments, request.Justification, request.Network)
 			observeProjectToolResult(ctx, request.Action, result)
 			return result, err
+		}
+		if request.Action == "apply_patch" {
+			return engine.reviewAndApplyPatch(ctx, agentRecord, request)
 		}
 		if _, err := engine.approve(ctx, agentRecord, request); err != nil {
 			return nil, err
@@ -269,6 +274,8 @@ func (engine *Engine) runTool(ctx context.Context, agentRecord domain.Agent, req
 	arguments := request.Arguments
 
 	switch request.Action {
+	case workspaceInspectionAction:
+		return engine.inspectWorkspace(ctx, agentRecord, request)
 	case "view_image":
 		return engine.approvedImage(ctx, agentRecord, request)
 	case "write_stdin":

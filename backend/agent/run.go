@@ -41,7 +41,7 @@ Only the user can reset the project VM through the project menu. Ask the user if
 Use exec_command for shell work, read_file and list_files for focused inspection, apply_patch for edits, and harness for the other actions. Arguments to the named tools are ordinary JSON objects, not encoded strings.
 For several related tool operations, use code_mode: JavaScript with await tools.<action>({...}) and print only the needed findings. This avoids separate model rounds and large intermediate outputs. Calls run in invocation order; every environmental call is independently approved. JavaScript has no direct filesystem, network or process access. Use tool_search to find less common actions. Check result.error before proceeding after a failed operation. Do not print entire files or large logs unless the user needs them.
 Your independent auto-approver reviews every environmental action, including named tools.
-Inspect before editing. Prefer rg or rg --files for discovery and batch independent inspections in one shell command when inputs are known. Read only relevant file ranges; avoid repeatedly dumping whole files.
+Inspect before editing. Batch file ranges and searches with inspect_workspace. Use rg for other searches. Read only relevant ranges and reuse earlier results.
 Once you have enough evidence for the next implementation step, make the smallest useful change and verify it. If successive inspections return to the same files, identify the specific uncertainty and use a check that can resolve it. Save verified findings and the next concrete action in a note when an investigation spans several rounds.
 Use apply_patch for focused edits instead of resending unchanged file contents. Read the actual file context first. Preserve unrelated work and verify changes with appropriate tests. Diagnose failures before retrying a different command.
 For complex work, maintain a concise update_plan and revise it as steps complete. Skip plans for simple work. A plan or progress update does not finish an actionable task: continue until the task is done or a concrete blocker needs user input.
@@ -164,8 +164,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		} else {
 			system, tools = engine.buildSystemPrompt(agentRecord), engine.agentToolsForModel(configuration.Model)
 		}
-		observation := projectObservationFeedback(turnContext)
-		overhead := estimatedPromptTokens(system, tools) + estimatedMessageTokens(observation)
+		overhead := estimatedPromptTokens(system, tools)
 		agentRecord, messages, err := engine.prepareContext(roundContext, agentRecord, configuration, false, overhead)
 		if errors.Is(err, errConversationModelChanged) {
 			continue
@@ -191,7 +190,6 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 			continue
 		}
 
-		messages = append(messages, observation...)
 		published := false
 		result, assistant, err := engine.completeVisible(roundContext, agentID, providers.Request{
 			Config:         configuration.Provider,
@@ -287,6 +285,7 @@ func (engine *Engine) executeCalls(
 	agentRecord domain.Agent,
 	calls []providers.Call,
 ) error {
+	lastToolMessageID := ""
 	for _, call := range calls {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -339,6 +338,7 @@ func (engine *Engine) executeCalls(
 		if err := engine.persistMessage(message, changes, activities); err != nil {
 			return err
 		}
+		lastToolMessageID = message.ID
 		if len(changes) > 0 {
 			resetProjectObservations(ctx)
 		}
@@ -358,6 +358,7 @@ func (engine *Engine) executeCalls(
 		}
 	}
 
+	anchorProjectObservation(ctx, lastToolMessageID)
 	return nil
 }
 

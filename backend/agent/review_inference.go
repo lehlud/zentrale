@@ -65,7 +65,11 @@ func (review *reviewInference) run(ctx context.Context, engine *Engine, requeste
 			}
 
 			providers.CloseResponsesTurn(review.turn)
-			review.turn = providers.WithResponsesTurn(ctx)
+			if purpose == actionReview {
+				review.turn = providers.WithReviewResponsesTurn(ctx)
+			} else {
+				review.turn = providers.WithResponsesTurn(ctx)
+			}
 			choice, configuration = currentChoice, resolved
 		}
 		roundContext := withConversationModelSnapshot(review.turn, approver)

@@ -13,11 +13,12 @@ import (
 )
 
 func responsesOwner(request Request) [32]byte {
-	account := request.Config.Credential
+	credential, account := request.Config.Credential, ""
 	if request.Config.OAuth != nil {
-		account = request.Config.OAuth.AccountID + ":" + request.Config.OAuth.AccessToken
+		credential, account = request.Config.OAuth.AccessToken, request.Config.OAuth.AccountID
 	}
-	encoded, _ := json.Marshal([]string{request.Config.ID, request.Config.BaseURL, request.Config.AuthMode, account, request.Model.ID})
+	encoded, _ := json.Marshal([]string{request.Config.ID, request.Config.OwnerID, request.Config.Kind, request.Config.BaseURL,
+		request.Config.AuthMode, account, credential, request.Model.ID})
 	return sha256.Sum256(encoded)
 }
 

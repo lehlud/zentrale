@@ -5,6 +5,7 @@ and backups before committing; restore earlier files if a later write fails.
 No shell, subprocess or fuzzy content replacement is involved.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -98,7 +99,7 @@ def update_chunks(lines):
     return chunks
 
 
-def updated_content(original, patch_lines):
+def updated_content(original, patch_lines, nearby=None):
     if b"\x00" in original:
         raise ToolInputError("cannot update a binary file with a text patch")
     try:
@@ -134,6 +135,13 @@ def updated_content(original, patch_lines):
             raise ToolInputError(
                 "patch context did not match; read the current file before retrying"
             )
+        if nearby is not None and len(nearby) < 2:
+            end = position + len(old)
+            nearby.append({
+                "line": position + 1,
+                "before": preview_lines(lines[max(0, position - 2):position]),
+                "after": preview_lines(lines[end:end + 2]),
+            })
         output.extend(lines[cursor:position])
         output.extend(chunk["new"])
         cursor = position + len(old)
@@ -145,7 +153,11 @@ def updated_content(original, patch_lines):
     return result.encode("utf-8")
 
 
-def prepare_changes(workspace, temporary_directory, operations):
+def preview_lines(lines):
+    return [line.encode("utf-8")[:120].decode("utf-8", "ignore") for line in lines]
+
+
+def prepare_changes(workspace, temporary_directory, operations, preview=None):
     originals = {}
     modes = {}
     replacements = {}
@@ -190,10 +202,13 @@ def prepare_changes(workspace, temporary_directory, operations):
                     raise ToolInputError("Delete File does not accept content lines")
                 replacements[filename] = None
             else:
+                nearby = [] if preview is not None and len(preview) < 4 else None
                 try:
-                    replacement = updated_content(old, lines)
+                    replacement = updated_content(old, lines, nearby)
                 except ToolInputError as failure:
                     raise ToolInputError(operation["path"] + ": " + str(failure)) from failure
+                if nearby is not None:
+                    preview.append({"path": os.path.relpath(filename, workspace), "hunks": nearby})
                 if operation.get("move"):
                     destination = reserve(operation["move"])
                     if originals[destination] is not None:
@@ -277,13 +292,33 @@ def commit_changes(originals, modes, replacements):
                 os.unlink(filename)
 
 
-def apply_patch(workspace, temporary_directory, patch):
+def workspace_fingerprint(originals, modes):
+    files = [
+        (filename, None if content is None else hashlib.sha256(content).hexdigest(), modes[filename])
+        for filename, content in originals.items()
+    ]
+    return hashlib.sha256(json.dumps(files).encode("ascii")).hexdigest()
+
+
+def preview_patch(workspace, temporary_directory, patch):
+    workspace = os.path.realpath(workspace)
+    temporary_directory = os.path.realpath(temporary_directory)
+    preview = []
+    originals, modes, _ = prepare_changes(
+        workspace, temporary_directory, parse_patch(patch), preview
+    )
+    return {"fingerprint": workspace_fingerprint(originals, modes), "files": preview}
+
+
+def apply_patch(workspace, temporary_directory, patch, expected_fingerprint=None):
     workspace = os.path.realpath(workspace)
     temporary_directory = os.path.realpath(temporary_directory)
     operations = parse_patch(patch)
     originals, modes, replacements = prepare_changes(
         workspace, temporary_directory, operations
     )
+    if expected_fingerprint is not None and workspace_fingerprint(originals, modes) != expected_fingerprint:
+        raise ToolInputError("patch targets changed during review; inspect the current files before retrying")
 
     commit_changes(originals, modes, replacements)
 
@@ -313,7 +348,12 @@ def main():
         patch = sys.stdin.buffer.read(MAX_PATCH_BYTES + 1).decode("utf-8")
     except UnicodeDecodeError as failure:
         raise ToolInputError("patch input must be valid UTF-8") from failure
-    print(json.dumps(apply_patch(workspace, temporary_directory, patch)))
+    if sys.argv[4:5] == ["preview_patch"]:
+        result = preview_patch(workspace, temporary_directory, patch)
+    else:
+        fingerprint = sys.argv[7] if len(sys.argv) > 7 else None
+        result = apply_patch(workspace, temporary_directory, patch, fingerprint)
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

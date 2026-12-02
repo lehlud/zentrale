@@ -29,6 +29,10 @@ func TestProjectHistoryRetainsInstructionsAndKeepsAbsolutePositions(t *testing.T
 		history.EarlierInstructions[1].ID != "3" || history.EarlierInstructions[2].ID != "5" {
 		t.Fatalf("projection crossed the boundary or misordered messages: %+v", history)
 	}
+	history, err = store.ProjectHistory(t.Context(), "agent", 2, 2, false)
+	if err != nil || len(history.EarlierInstructions) != 1 || history.EarlierInstructions[0].ID != "2" {
+		t.Fatalf("main-agent projection included old events: %+v, %v", history, err)
+	}
 	history, err = store.ProjectHistory(t.Context(), "agent", 9, 2, false)
 	if err != nil || len(history.EarlierInstructions) != 0 || history.Total != 9 {
 		t.Fatalf("a context clear resurrected old instructions: %+v, %v", history, err)

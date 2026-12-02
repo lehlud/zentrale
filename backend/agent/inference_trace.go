@@ -90,12 +90,16 @@ func (engine *Engine) meteredInference(ctx context.Context, agentID, purpose str
 		request.Config.ID, request.Config.BaseURL, request.Config.AuthMode, request.Config.ResponsesTransport, request.Config.PromptCacheMode, account, request.Model.ID,
 		request.ReasoningLevel, request.System, request.Tools, request.OutputSchema,
 	})))}
+	var prompt *projectPrompt
+	if purpose == "main" {
+		prompt, _ = ctx.Value(projectPromptKey{}).(*projectPrompt)
+	}
 	for _, message := range request.Messages {
 		prefix.messages = append(prefix.messages, sha256.Sum256([]byte(JSON([]any{message.Role, message.Content, message.Wire, message.CallID, message.ToolName, message.Attachments}))))
 		if message.Role == "context" && message.Content == projectObservationNotice {
 			trace.RepeatedToolObservation = true
 		}
-		cost := estimatedMessageTokens([]domain.Message{message})
+		cost := estimateMessageTokens([]domain.Message{message}, prompt)
 		if message.Role == "context" && strings.HasPrefix(message.Content, "Harness runtime") {
 			trace.EstimatedRuntimeTokens += cost
 		} else {

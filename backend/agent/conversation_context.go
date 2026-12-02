@@ -85,6 +85,10 @@ func storedCalls(message domain.Message) []providers.Call {
 // and deliver the queued user instructions immediately after those results.
 // This is a projection only; the original chronology stays in the UI history.
 func restoreConversationBoundary(messages []domain.Message) []domain.Message {
+	return restoreConversationBoundaryWithCalls(messages, storedCalls)
+}
+
+func restoreConversationBoundaryWithCalls(messages []domain.Message, callIdentities func(domain.Message) []providers.Call) []domain.Message {
 	result := make([]domain.Message, 0, len(messages))
 
 	for index := 0; index < len(messages); index++ {
@@ -92,8 +96,11 @@ func restoreConversationBoundary(messages []domain.Message) []domain.Message {
 		if message.Role == "assistant" && message.Wire == "" && message.Content == "" && len(message.Attachments) == 0 {
 			continue
 		}
-		calls := storedCalls(message)
-		if message.Role != "assistant" || len(calls) == 0 {
+		var calls []providers.Call
+		if message.Role == "assistant" && message.Wire != "" {
+			calls = callIdentities(message)
+		}
+		if len(calls) == 0 {
 			if message.Role == "tool" {
 				message = orphanToolResult(message)
 			}

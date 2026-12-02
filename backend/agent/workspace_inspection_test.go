@@ -1,0 +1,135 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/lklehnert/zentrale/providers"
+	"github.com/lklehnert/zentrale/remote"
+)
+
+func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.T) {
+	var captures atomic.Int32
+	reviews := 0
+	allowed := false
+	provider := providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		reviews++
+		prompt := JSON(request.Messages)
+		if !strings.Contains(prompt, "snapshotSha256") || !strings.Contains(prompt, "a.txt") ||
+			!strings.Contains(prompt, "b.txt") || strings.Contains(prompt, "private file contents") {
+			t.Errorf("review must cover both paths and their captured result without copying file contents")
+		}
+		return providers.Result{Text: fmt.Sprintf(`{"allowed":%t,"reason":"denied","blanket":false}`, allowed)}, nil
+	})
+	shell := shellPeerHandler("/bin/sh", os.Environ())
+	engine, record, project := executionTestEngine(t, provider, func(command string, stdin io.Reader, stdout, stderr io.Writer) int {
+		if !strings.Contains(command, "systemd-run --user --scope") || !strings.Contains(command, "inspect_workspace requires") {
+			return shell(command, stdin, stdout, stderr)
+		}
+		captures.Add(1)
+		if strings.Contains(command, "--share-net") {
+			t.Error("workspace inspection requested network access")
+		}
+		fmt.Fprintln(stdout, `{"items":[{"content":"private file contents"},{"content":"second file contents"}]}`)
+		return 0
+	})
+	machine, err := engine.Remote.Connector.Machine(project.MachineIDs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine.Sandbox = remote.SandboxBubblewrap
+	if err := engine.Store.Save("machine", machine.ID, "", machine); err != nil {
+		t.Fatal(err)
+	}
+
+	batch := `{"items":[{"action":"read","path":"a.txt"},{"action":"read","path":"b.txt"}]}`
+	for _, invalid := range []string{
+		`{"items":[{"action":"read","path":"../outside"}]}`,
+		`{"items":[{"action":"exec","path":"."}]}`,
+		`{"items":[{"action":"search","pattern":"x","network":true}]}`,
+	} {
+		_, err := engine.dispatch(context.Background(), record, providers.Call{
+			Name: "harness", Arguments: map[string]any{"action": workspaceInspectionAction, "arguments": invalid},
+		})
+		if err == nil {
+			t.Fatal("invalid inspection reached the capture or approval path")
+		}
+	}
+	if captures.Load() != 0 || reviews != 0 {
+		t.Fatal("invalid inspection did work", captures.Load(), reviews)
+	}
+
+	call := providers.Call{Name: "harness", Arguments: map[string]any{"action": workspaceInspectionAction, "arguments": batch}}
+	if result, err := engine.dispatch(context.Background(), record, call); result != nil || err == nil || reviews != 1 || captures.Load() != 1 {
+		t.Fatal("denied batch returned data or used more than one capture and review", result, err, reviews, captures.Load())
+	}
+
+	allowed = true
+	call = codeModeCall(workspaceInspectionAction, map[string]any{"items": []map[string]any{
+		{"action": "read", "path": "a.txt"}, {"action": "read", "path": "b.txt"},
+	}})
+	result, err := engine.dispatch(context.Background(), record, call)
+	if err != nil || !strings.Contains(JSON(result), "second file contents") || reviews != 2 || captures.Load() != 2 {
+		t.Fatal("approved batch did not return both captured results with one review", result, err, reviews, captures.Load())
+	}
+}
+
+func TestEmbeddedWorkspaceInspectionConfinesAndBoundsResults(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the remote workspace helper runs on Linux")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("Python is required for embedded helper tests")
+	}
+	root, outside := t.TempDir(), t.TempDir()
+	for file, content := range map[string]string{
+		filepath.Join(root, "first.txt"):     "before\nneedle\n" + strings.Repeat("x", 5000) + "\n",
+		filepath.Join(outside, "secret.txt"): "outside-needle",
+	} {
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(python, "-I", "-c", fileOperationScript(workspaceInspectionAction), root)
+	command.Stdin = strings.NewReader(`[
+		{"action":"read","path":"first.txt","offset":2},
+		{"action":"read","path":"link/secret.txt"},
+		{"action":"search","path":".","pattern":"needle","glob":"*.txt"}
+	]`)
+	out, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("embedded workspace helper: %v: %s", err, out)
+	}
+	var result struct {
+		Items []struct {
+			Content   string
+			Error     string
+			Truncated bool
+		}
+	}
+	if err := decode(string(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 3 || !strings.HasPrefix(result.Items[0].Content, "needle\n") ||
+		!result.Items[0].Truncated || len(result.Items[0].Content) > 4000 ||
+		result.Items[1].Error == "" || result.Items[1].Content != "" {
+		t.Fatalf("workspace output escaped its path or byte bounds: %s", out)
+	}
+	search := result.Items[2]
+	if search.Error != "ripgrep is unavailable in this sandbox" &&
+		(search.Error != "" || !strings.Contains(search.Content, "first.txt:2:needle") || strings.Contains(search.Content, "outside-needle")) {
+		t.Fatalf("unexpected scoped search: %+v", search)
+	}
+}

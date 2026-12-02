@@ -8,26 +8,30 @@ import (
 const tokensPerMillion = 1_000_000
 
 func estimatedMessageTokens(messages []domain.Message) int {
+	return estimateMessageTokens(messages, nil)
+}
+
+func estimateMessageTokens(messages []domain.Message, prompt *projectPrompt) int {
 	count := 0
-
 	for _, message := range messages {
-		payload := message.Content
-		if len(message.Attachments) != 0 {
-			payload += JSON(message.Attachments)
-		}
-
 		if message.Wire != "" {
-			payload = message.Wire
-			if tokens, ok := providers.EstimatedResponsesTokens(message.Wire); ok {
-				count += tokens
-				continue
-			}
+			count += prompt.wireTokens(message)
+			continue
 		}
-
-		count += (len(payload) + 3) / 4
+		size := len(message.Content)
+		if len(message.Attachments) != 0 {
+			size += len(JSON(message.Attachments))
+		}
+		count += (size + 3) / 4
 	}
-
 	return count
+}
+
+func estimateWireTokens(wire string) int {
+	if tokens, ok := providers.EstimatedResponsesTokens(wire); ok {
+		return tokens
+	}
+	return (len(wire) + 3) / 4
 }
 
 func estimatedPromptTokens(system string, tools []providers.Tool) int {
