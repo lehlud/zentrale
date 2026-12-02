@@ -24,7 +24,7 @@ func validateToolArguments(request interaction) error {
 	case "view_image":
 		filename := stringArg(request.Arguments, "path")
 		if len(request.Arguments) != 1 || filename == "" || len(filename) > 4096 || !noSecrets(filename) || request.Network {
-			return errors.New("view_image takes only a project path and does not use the network")
+			return errors.New("view_image takes only an image path and does not use the network")
 		}
 		if strings.TrimSpace(request.Justification) == "" {
 			return errors.New("view_image requires a justification")

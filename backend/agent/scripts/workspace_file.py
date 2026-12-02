@@ -1,4 +1,4 @@
-"""Stream a regular project file without following symbolic links."""
+"""Stream a regular project file or an image inside an isolated guest."""
 
 import errno
 import os
@@ -6,24 +6,41 @@ import stat
 import sys
 
 
-def send_file(root, relative, limit):
+def open_workspace_file(root, relative):
     components = relative.split("/")
     if any(part in ("", ".", "..") for part in components):
-        print("missing", flush=True)
-        return
+        raise FileNotFoundError(errno.ENOENT, "invalid workspace path")
 
     directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(root, directory)
     try:
-        parent = os.open(root, directory)
-        try:
-            for component in components[:-1]:
-                child = os.open(component, directory, dir_fd=parent)
-                os.close(parent)
-                parent = child
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-            descriptor = os.open(components[-1], flags, dir_fd=parent)
-        finally:
+        for component in components[:-1]:
+            child = os.open(component, directory, dir_fd=parent)
             os.close(parent)
+            parent = child
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        return os.open(components[-1], flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+
+
+def open_guest_file(filename):
+    # Pin the resolved inode before opening it for reading, including symlinks.
+    # This avoids opening devices or waiting on FIFOs anywhere in the guest.
+    descriptor = os.open(filename, os.O_PATH)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise FileNotFoundError(errno.ENOENT, "not a regular file")
+        return os.open("/proc/self/fd/" + str(descriptor), os.O_RDONLY)
+    finally:
+        os.close(descriptor)
+
+
+def send_file(root, filename, limit):
+    try:
+        descriptor = (
+            open_workspace_file(root, filename) if root else open_guest_file(filename)
+        )
     except OSError as error:
         if error.errno not in (
             errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EACCES, errno.ENAMETOOLONG,

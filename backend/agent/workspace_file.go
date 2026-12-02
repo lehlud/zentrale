@@ -72,9 +72,10 @@ func (engine *Engine) ReadWorkspaceFile(ctx context.Context, projectID, agentID,
 	})
 }
 
-func workspaceFileCommand(root, relative string, limit int64) string {
+// An empty root selects the guest filesystem and must be used only in VMCommand.
+func workspaceFileCommand(root, filename string, limit int64) string {
 	return "exec python3 -I -u -c " + remote.Quote(workspaceFileScript) + " " +
-		remote.Quote(root) + " " + remote.Quote(strings.TrimPrefix(relative, "./")) + " " + strconv.FormatInt(limit, 10)
+		remote.Quote(root) + " " + remote.Quote(strings.TrimPrefix(filename, "./")) + " " + strconv.FormatInt(limit, 10)
 }
 
 func streamWorkspaceFile(ctx context.Context, connection *remote.Connection, command string, limit int64, send func(int64, io.Reader) error) error {

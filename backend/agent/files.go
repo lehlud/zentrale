@@ -137,9 +137,30 @@ func (engine *Engine) fileOperation(
 	if err != nil {
 		return nil, err
 	}
-	filenameArgument, err := filePathArgument(project.Directory, temporaryDirectory, filename)
-	if err != nil {
-		return nil, err
+	var command, vmCommand, imagePath, guestImagePath string
+	if image == nil {
+		filenameArgument, err := filePathArgument(project.Directory, temporaryDirectory, filename)
+		if err != nil {
+			return nil, err
+		}
+
+		// File contents travel over stdin, outside both host and guest argv limits.
+		command = "python3 -I -c " + remote.Quote(script) +
+			" '.' \"$TMPDIR\" " + filenameArgument +
+			" " + remote.Quote(action) + " '-' " + remote.Quote(JSON(options))
+	} else {
+		guestImagePath = filename
+		if relative, err := remote.WorkspaceRelative(project.Directory, filename); err == nil && relative != "." {
+			imagePath = relative
+			command = workspaceFileCommand(".", imagePath, maxProjectImageBytes)
+			if suffix, guestAlias := strings.CutPrefix(filename, remote.ManagedGuestWorkspace+"/"); guestAlias {
+				guestImagePath = suffix
+			} else if path.IsAbs(filename) {
+				// Host workspace paths are also valid aliases for the project mount.
+				guestImagePath = relative
+			}
+		}
+		vmCommand = workspaceFileCommand("", guestImagePath, maxProjectImageBytes)
 	}
 
 	phase = "workspace preparation"
@@ -147,30 +168,18 @@ func (engine *Engine) fileOperation(
 		return nil, err
 	}
 
-	// File contents travel over stdin, outside both host and guest argv limits.
-	command := "python3 -I -c " + remote.Quote(script) +
-		" '.' \"$TMPDIR\" " + filenameArgument +
-		" " + remote.Quote(action) + " '-' " + remote.Quote(JSON(options))
-	var imagePath string
-	if image != nil {
-		imagePath, err = remote.WorkspaceRelative(project.Directory, filename)
-		if err != nil || imagePath == "." {
-			return nil, ErrWorkspaceFileNotFound
-		}
-		command = workspaceFileCommand(".", imagePath, maxProjectImageBytes)
-	}
-
 	phase = "sandbox preparation"
 	command, level, err := engine.sandbox(ctx, connection, machine, remote.Execution{
 		AgentID:   agentRecord.ID,
 		ProjectID: project.ID,
-		Tooling:   true,
+		Tooling:   image == nil,
 
 		Workspace: project.Directory,
 
 		TemporaryDirectory: temporaryDirectory,
 
-		Command: command,
+		Command:   command,
+		VMCommand: vmCommand,
 
 		Network: network,
 
@@ -190,11 +199,17 @@ func (engine *Engine) fileOperation(
 
 	phase = "remote helper"
 	if image != nil {
+		if level == remote.SandboxMicroVM {
+			imagePath = guestImagePath
+		}
 		err = streamWorkspaceFile(ctx, connection, command, maxProjectImageBytes, func(size int64, stream io.Reader) error {
 			var readErr error
 			*image, readErr = readProjectImage(size, stream)
 			return readErr
 		})
+		if level == remote.SandboxMicroVM && errors.Is(err, ErrWorkspaceFileNotFound) {
+			return nil, errors.New("image file not found or unreadable in the VM")
+		}
 		result = map[string]any{"path": imagePath}
 	} else {
 		out, runErr := remote.RunPipe(ctx, connection, command, strings.NewReader(payload))

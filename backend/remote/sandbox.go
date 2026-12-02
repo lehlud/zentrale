@@ -19,6 +19,7 @@ type Execution struct {
 	TemporaryDirectory string
 
 	Command         string
+	VMCommand       string // Optional guest command. With no Command, execution requires a VM.
 	Network         bool
 	OutsideSandbox  bool
 	GuestRoot       bool
@@ -46,11 +47,18 @@ func Sandbox(
 		return "", "", err
 	}
 
-	command := hostExecutionCommand(execution)
 	level, err := sandboxLevel(ctx, connection, machine)
 	if err != nil {
 		return "", "", err
 	}
+	if execution.VMCommand != "" {
+		if level == SandboxMicroVM && !execution.OutsideSandbox {
+			execution.Command = execution.VMCommand
+		} else if execution.Command == "" {
+			return "", "", errors.New("this path requires a VM")
+		}
+	}
+	command := hostExecutionCommand(execution)
 	if level == SandboxMicroVM && connection != nil && execution.ProjectID != "" {
 		execution.AgentID = EditorScopeID(execution.ProjectID, "")
 		execution.TemporaryDirectory = connection.ProjectTemporaryDirectory(execution.ProjectID)
