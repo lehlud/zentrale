@@ -199,6 +199,8 @@ func TestProviderRetriesOnlyRecoverableResponseFailures(t *testing.T) {
 		{"truncated SSE event", protocolResponses, "data: {\"type\":\"response.completed\",\"response\":", true},
 		{"failed JSON", protocolResponses, `{"status":"failed","error":{"code":"server_error"}}`, true},
 		{"failed SSE", protocolResponses, "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\"}}}\n\n", true},
+		{"overloaded Responses JSON", protocolResponses, `{"status":"failed","error":{"code":"server_is_overloaded"}}`, true},
+		{"overloaded Responses SSE", protocolResponses, "data: " + `{"type":"error","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}` + "\n\n", true},
 		{"Anthropic overloaded", protocolMessages, "event: error\ndata: {\"error\":{\"type\":\"overloaded_error\"}}\n\n", true},
 		{"billing in JSON", protocolResponses, `{"error":{"code":"insufficient_quota"}}`, false},
 		{"Anthropic billing", protocolMessages, "event: error\ndata: {\"error\":{\"type\":\"credit_balance_too_low\"}}\n\n", false},

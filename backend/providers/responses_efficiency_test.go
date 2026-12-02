@@ -172,10 +172,13 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 		name        string
 		code        string
 		incremental bool
+		status      int
+		delay       time.Duration
 	}{
-		{"missing_previous", "previous_response_not_found", true},
-		{"expired_incremental", "websocket_connection_limit_reached", true},
-		{"expired_full", "websocket_connection_limit_reached", false},
+		{"missing_previous", "previous_response_not_found", true, 400, 0},
+		{"expired_incremental", "websocket_connection_limit_reached", true, 400, 0},
+		{"expired_full", "websocket_connection_limit_reached", false, 400, 0},
+		{"overloaded", "server_is_overloaded", true, 503, time.Second},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			var count, upgrades atomic.Int32
@@ -199,8 +202,8 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 							t.Error("unexpected request on the original socket")
 						}
 						_ = connection.WriteJSON(map[string]any{
-							"type": "error", "status": 400,
-							"error": map[string]any{"type": "invalid_request_error", "code": scenario.code},
+							"type": "error", "status": scenario.status,
+							"error": map[string]any{"code": scenario.code},
 						})
 						continue
 					}
@@ -216,8 +219,8 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 
 			client := New()
 			client.waitRetry = func(ctx context.Context, delay time.Duration) error {
-				if delay != 0 {
-					t.Errorf("expected immediate reconnect, got delay %v", delay)
+				if delay != scenario.delay {
+					t.Errorf("expected retry delay %v, got %v", scenario.delay, delay)
 				}
 				return ctx.Err()
 			}
@@ -241,7 +244,7 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 			if count.Load() != 3 || upgrades.Load() != 2 {
 				t.Fatalf("got %d requests and %d connections", count.Load(), upgrades.Load())
 			}
-			if len(retries) != 1 || retries[0] != (Retry{Attempt: 2, MaxAttempts: providerAttempts}) {
+			if len(retries) != 1 || retries[0] != (Retry{Attempt: 2, MaxAttempts: providerAttempts, Delay: scenario.delay}) {
 				t.Fatalf("unexpected retry notifications: %v", retries)
 			}
 		})

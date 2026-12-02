@@ -161,7 +161,7 @@ func temporaryProviderFailure(failure error) bool {
 	var responseFailure *ResponseError
 	if errors.As(failure, &responseFailure) {
 		switch strings.ToLower(responseFailure.Code) {
-		case "server_error", "internal_server_error", "overloaded_error", "rate_limit_error", "rate_limit_exceeded":
+		case "server_error", "internal_server_error", "server_is_overloaded", "overloaded_error", "rate_limit_error", "rate_limit_exceeded":
 			return true
 		default:
 			return false
