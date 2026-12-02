@@ -39,6 +39,7 @@ type ResponseError struct {
 	Message string
 	Param   string
 	Reason  string
+	status  int
 }
 
 func (failure *ResponseError) Error() string {
@@ -90,12 +91,17 @@ func responseFailure(envelope map[string]any) *ResponseError {
 	if code == "" {
 		code = asString(detail["type"])
 	}
+	status := asInt(envelope["status"])
+	if status == 0 {
+		status = asInt(envelope["status_code"])
+	}
 
 	return &ResponseError{
 		Code:    code,
 		Message: asString(detail["message"]),
 		Param:   asString(detail["param"]),
 		Reason:  asString(asObject(response["incomplete_details"])["reason"]),
+		status:  status,
 	}
 }
 

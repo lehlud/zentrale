@@ -164,7 +164,10 @@ func temporaryProviderFailure(failure error) bool {
 		case "server_error", "internal_server_error", "server_is_overloaded", "overloaded_error", "rate_limit_error", "rate_limit_exceeded":
 			return true
 		default:
-			return false
+			// A gateway can report a timeout inside an already open stream.
+			status := responseFailure.status
+			return (status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout) &&
+				!IsContextLimitError(failure) && temporaryProviderError(&HTTPError{Status: status, Code: responseFailure.Code})
 		}
 	}
 

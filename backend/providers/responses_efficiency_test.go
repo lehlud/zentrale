@@ -171,14 +171,22 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 	for _, scenario := range []struct {
 		name        string
 		code        string
+		message     string
 		incremental bool
+		statusField string
 		status      int
 		delay       time.Duration
 	}{
-		{"missing_previous", "previous_response_not_found", true, 400, 0},
-		{"expired_incremental", "websocket_connection_limit_reached", true, 400, 0},
-		{"expired_full", "websocket_connection_limit_reached", false, 400, 0},
-		{"overloaded", "server_is_overloaded", true, 503, time.Second},
+		{"missing_previous", "previous_response_not_found", "", true, "status", 400, 0},
+		{"expired_incremental", "websocket_connection_limit_reached", "", true, "status", 400, 0},
+		{"expired_full", "websocket_connection_limit_reached", "", false, "status", 400, 0},
+		{
+			name: "expired_message_only", incremental: true, statusField: "status", status: 400,
+			message: "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
+		},
+		{"overloaded", "server_is_overloaded", "", true, "status", 503, time.Second},
+		{"request_timeout", "", "", true, "status", 408, time.Second},
+		{"gateway_timeout", "", "", true, "status_code", 504, time.Second},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			var count, upgrades atomic.Int32
@@ -201,9 +209,10 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 						if socket != 1 || continued != scenario.incremental {
 							t.Error("unexpected request on the original socket")
 						}
+						_ = connection.WriteJSON(map[string]any{"type": "response.output_text.delta", "delta": "partial"})
 						_ = connection.WriteJSON(map[string]any{
-							"type": "error", "status": scenario.status,
-							"error": map[string]any{"code": scenario.code},
+							"type": "error", scenario.statusField: scenario.status,
+							"error": map[string]any{"code": scenario.code, "message": scenario.message},
 						})
 						continue
 					}
@@ -236,10 +245,18 @@ func TestResponsesSocketReconnectsWithFullPreparedInput(t *testing.T) {
 				request.System = "Updated instructions"
 			}
 			var retries []Retry
-			request.OnRetry = func(retry Retry) { retries = append(retries, retry) }
+			var draft string
+			request.OnText = func(delta string) { draft += delta }
+			request.OnRetry = func(retry Retry) {
+				if draft != "partial" {
+					t.Errorf("unexpected draft before retry: %q", draft)
+				}
+				draft = ""
+				retries = append(retries, retry)
+			}
 			result, err := client.Complete(ctx, request)
-			if err != nil || result.Text != "done" {
-				t.Fatalf("completion after reconnect: %q, %v", result.Text, err)
+			if err != nil || result.Text != "done" || draft != "" {
+				t.Fatalf("completion after reconnect: %q, draft %q, %v", result.Text, draft, err)
 			}
 			if count.Load() != 3 || upgrades.Load() != 2 {
 				t.Fatalf("got %d requests and %d connections", count.Load(), upgrades.Load())

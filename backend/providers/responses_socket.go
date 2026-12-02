@@ -17,6 +17,8 @@ import (
 
 var errSocketUnsupported = errors.New("Responses WebSocket is unavailable")
 
+const responsesSocketExpiredMessage = "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue."
+
 // A socket belongs to one turn and account/model/thread. Only hashes of prior
 // items are retained locally; server response IDs never enter stored history.
 type responsesSocket struct {
@@ -145,9 +147,7 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		}
 		var responseError *ResponseError
 		// These errors require a new socket with the full prepared input.
-		reconnect := errors.As(failure, &responseError) &&
-			(responseError.Code == "websocket_connection_limit_reached" ||
-				(canContinue && responseError.Code == "previous_response_not_found"))
+		reconnect := errors.As(failure, &responseError) && responsesSocketNeedsReconnect(responseError, canContinue)
 		canContinue = false
 		if errors.Is(failure, errSocketUnsupported) || ctx.Err() != nil {
 			return nil, failure
@@ -185,6 +185,19 @@ func (client *HTTPClient) responsesWebSocket(ctx context.Context, request Reques
 		}
 	}
 	return nil, errStreamInterrupted
+}
+
+func responsesSocketNeedsReconnect(failure *ResponseError, canContinue bool) bool {
+	switch strings.ToLower(failure.Code) {
+	case "websocket_connection_limit_reached":
+		return true
+	case "previous_response_not_found":
+		return canContinue
+	case "", "error", "invalid_request_error":
+		return strings.EqualFold(strings.TrimSpace(failure.Message), responsesSocketExpiredMessage)
+	default:
+		return false
+	}
 }
 
 func (client *HTTPClient) socketAttempt(ctx context.Context, request Request, body map[string]any, socket *responsesSocket, input []any, incremental bool, activity *providerActivity) (map[string]any, int, int, bool, error) {
