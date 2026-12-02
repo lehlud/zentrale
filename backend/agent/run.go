@@ -140,7 +140,7 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		}
 		if turnContext == nil || turnRevision != processedRevision || turnModel != choice {
 			providers.CloseResponsesTurn(turnContext)
-			turnContext = withTurnImages(withToolFeedback(providers.WithResponsesTurn(ctx)))
+			turnContext = withTurnImages(withToolFeedback(providers.WithResponsesTurn(ctx)), agentID)
 			if !shortChat {
 				projectContext = &projectPrompt{start: -1}
 				turnContext = context.WithValue(turnContext, projectPromptKey{}, projectContext)

@@ -169,7 +169,10 @@ func (engine *Engine) completeVisible(
 	if err != nil {
 		return result, message, err
 	}
-	request.Messages = attachProjectImages(ctx, agentID, request.Messages)
+	images := projectImagesForAgent(ctx, agentID)
+	if images != nil {
+		request.Messages = images.attach(request.Messages)
+	}
 
 	var writer *responseWriter
 	defer func() {
@@ -202,6 +205,9 @@ func (engine *Engine) completeVisible(
 		return engine.Provider.Complete(ctx, request)
 	})
 	if err == nil {
+		if images != nil {
+			images.snapshots, images.total = nil, 0
+		}
 		message = domain.Message{
 			ID:      writer.state.ID,
 			AgentID: agentID,

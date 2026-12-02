@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -59,7 +60,7 @@ func TestProjectImageToolStreamsReviewedSnapshotIntoNextModelRequest(t *testing.
 		return providers.Result{Text: "seen", UsageKnown: true}, nil
 	})
 	engine, record, project := executionTestEngine(t, provider, shellPeerHandler("/bin/sh", os.Environ()))
-	ctx, cancel := context.WithTimeout(withTurnImages(context.Background()), 30*time.Second)
+	ctx, cancel := context.WithTimeout(withTurnImages(context.Background(), record.ID), 30*time.Second)
 	defer cancel()
 	if err := engine.requireConnection(ctx, record.ID); err != nil {
 		t.Fatal(err)
@@ -97,12 +98,12 @@ func TestProjectImageToolStreamsReviewedSnapshotIntoNextModelRequest(t *testing.
 	if err := os.Remove(scan); err != nil {
 		t.Fatal(err)
 	}
+	if projectImagesForAgent(withTurnImages(ctx, record.ID), record.ID).total != 0 ||
+		projectImagesForAgent(ctx, "another-agent") != nil {
+		t.Fatal("snapshot escaped its own agent and turn")
+	}
 	if _, _, err := engine.completeVisible(ctx, record.ID, providers.Request{Messages: history}); err != nil {
 		t.Fatal(err)
-	}
-	if len(attachProjectImages(withTurnImages(ctx), record.ID, history)) != 2 ||
-		len(attachProjectImages(ctx, "another-agent", history)) != 2 {
-		t.Fatal("snapshot escaped its own agent and turn")
 	}
 	if err := os.WriteFile(scan, payload, 0600); err != nil {
 		t.Fatal(err)
@@ -127,8 +128,82 @@ func TestProjectImageToolStreamsReviewedSnapshotIntoNextModelRequest(t *testing.
 			t.Errorf("%s unexpectedly succeeded: %s", message.CallID, message.Content)
 		}
 	}
-	if len(attachProjectImages(ctx, record.ID, history)) != len(history)+1 || mainCalls != 1 || reviewCalls != 2 {
+	if len(projectImagesForAgent(ctx, record.ID).attach(history)) != len(history) || mainCalls != 1 || reviewCalls != 2 {
 		t.Fatalf("unexpected image delivery or reviews: main=%d reviews=%d", mainCalls, reviewCalls)
+	}
+}
+
+func TestProjectImageBudgetResetsAfterSuccessfulModelRequest(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("Python is required for the image helper")
+	}
+	var pngFile bytes.Buffer
+	if err := png.Encode(&pngFile, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	var mainCalls int
+	failedRequest := errors.New("fixture provider unavailable")
+	provider := providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		if request.System == approverInstructions {
+			return providers.Result{Text: `{"allowed":true,"reason":"fixture"}`, UsageKnown: true}, nil
+		}
+		mainCalls++
+		filename, count := "first.png", maxProjectImagesPerRequest
+		if mainCalls == 3 {
+			filename, count = "next.png", 1
+		}
+		if len(request.Messages) != 1 {
+			t.Fatalf("expected one visual observation, got %d messages", len(request.Messages))
+		}
+		observation := request.Messages[0]
+		if !strings.Contains(observation.Content, filename) || len(observation.Images) != count {
+			t.Fatalf("request %d: unexpected image batch %q with %d images", mainCalls, observation.Content, len(observation.Images))
+		}
+		if mainCalls == 1 {
+			return providers.Result{}, failedRequest
+		}
+		return providers.Result{Text: "seen", UsageKnown: true}, nil
+	})
+	engine, record, project := executionTestEngine(t, provider, shellPeerHandler("/bin/sh", os.Environ()))
+	ctx := withTurnImages(t.Context(), record.ID)
+	if err := engine.requireConnection(ctx, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, filename := range []string{"first.png", "next.png"} {
+		if err := os.WriteFile(filepath.Join(project.Directory, filename), pngFile.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view := func(id, filename string) providers.Call {
+		return providers.Call{ID: id, Name: "view_image", Arguments: map[string]any{"path": filename, "justification": "inspect scan"}}
+	}
+	var calls []providers.Call
+	for index := range maxProjectImagesPerRequest + 1 {
+		calls = append(calls, view(fmt.Sprintf("scan-%d", index), "first.png"))
+	}
+	if err := engine.executeCalls(ctx, record, calls); err != nil {
+		t.Fatal(err)
+	}
+	history, err := engine.loadHistory(record.ID)
+	if err != nil || len(history) != len(calls) || !strings.Contains(history[len(calls)-1].Content, errProjectImageBudget.Error()) {
+		t.Fatalf("oversized tool batch did not report the next-request limit: %v", err)
+	}
+	// A trimmed text window can omit tool receipts. The pending images still
+	// reach the model and survive an unsuccessful inference.
+	if _, _, err := engine.completeVisible(ctx, record.ID, providers.Request{}); !errors.Is(err, failedRequest) {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.completeVisible(ctx, record.ID, providers.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if state := projectImagesForAgent(ctx, record.ID); state.total != 0 || len(state.snapshots) != 0 {
+		t.Fatal("successful inference did not release its image budget")
+	}
+	if err := engine.executeCalls(ctx, record, []providers.Call{view("next", "next.png")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := engine.completeVisible(ctx, record.ID, providers.Request{}); err != nil {
+		t.Fatal(err)
 	}
 }
 
