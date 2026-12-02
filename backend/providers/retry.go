@@ -144,7 +144,7 @@ func (client *HTTPClient) postWithRetry(httpClient *http.Client, original *http.
 }
 
 func temporaryProviderFailure(failure error) bool {
-	if IsCyberPolicyError(failure) {
+	if IsCyberPolicyError(failure) || IsOutputLimitError(failure) {
 		return false
 	}
 

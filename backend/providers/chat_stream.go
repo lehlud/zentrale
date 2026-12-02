@@ -121,7 +121,11 @@ func (stream *chatStream) result() (map[string]any, error) {
 	case "":
 		return nil, errStreamInterrupted
 	default:
-		return nil, &ResponseError{Reason: stream.finish}
+		failure := &ResponseError{Reason: stream.finish}
+		if IsOutputLimitError(failure) {
+			readUsage(&failure.usage, map[string]any{"usage": stream.usage}, protocolChatCompletions)
+		}
+		return nil, failure
 	}
 
 	if len(stream.tools) > 0 {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -192,8 +193,12 @@ func (engine *Engine) completeVisible(
 		writer.finish(status, result.Text)
 	}()
 
-	result, err = engine.meteredInference(ctx, agentID, "main", request, true, func(ctx context.Context, request providers.Request) (providers.Result, error) {
-		writer = engine.beginResponse(agentID)
+	singleAttempt := false
+	complete := func(ctx context.Context, request providers.Request) (providers.Result, error) {
+		singleAttempt = request.SingleAttempt
+		if writer == nil {
+			writer = engine.beginResponse(agentID)
+		}
 		onText := request.OnText
 		request.OnText = func(text string) {
 			writer.append(text)
@@ -202,8 +207,24 @@ func (engine *Engine) completeVisible(
 			}
 		}
 		request.OnRetry = func(providers.Retry) { writer.reset() }
-		return engine.Provider.Complete(ctx, request)
-	})
+		result, err := engine.Provider.Complete(ctx, request)
+		if err == nil && result.Truncated {
+			err = &providers.ResponseError{Reason: "max_output_tokens"}
+		}
+		return result, err
+	}
+	result, err = engine.meteredInference(ctx, agentID, "main", request, true, complete)
+	// Meter the failed generation before reserving another attempt. A quota
+	// reservation may only be retried if the first attempt reported its usage.
+	if ctx.Err() == nil && writer != nil && !request.SingleAttempt && !result.Refused &&
+		(!singleAttempt || result.UsageKnown) && providers.IsOutputLimitError(err) {
+		request.ReasoningLevel = engine.outputLimitRetryEffort(agentID, request)
+		request.Messages = append(request.Messages, domain.Message{
+			Role: "context", Content: "The previous generation reached its output limit. Continue the task with one focused next step. Keep text and tool arguments compact. For a longer deliverable, work in smaller sections and record progress before continuing.",
+		})
+		writer.reset()
+		result, err = engine.meteredInference(ctx, agentID, "main", request, true, complete)
+	}
 	if err == nil {
 		if images != nil {
 			images.snapshots, images.total = nil, 0
@@ -220,4 +241,43 @@ func (engine *Engine) completeVisible(
 	}
 
 	return result, message, err
+}
+
+func (engine *Engine) outputLimitRetryEffort(agentID string, request providers.Request) string {
+	var candidates []string
+	switch request.ReasoningLevel {
+	case "xhigh":
+		candidates = []string{"medium", "low", "minimal", "high"}
+	case "high":
+		candidates = []string{"medium", "low", "minimal"}
+	case "medium":
+		candidates = []string{"low", "minimal"}
+	case "low":
+		candidates = []string{"minimal"}
+	default:
+		return request.ReasoningLevel
+	}
+
+	var policy ModelPresetPolicy
+	if request.Config.OwnerID == "" {
+		var record domain.Agent
+		if err := engine.Store.Load("agent", agentID, &record); err != nil {
+			return request.ReasoningLevel
+		}
+		var err error
+		policy, err = engine.storedModelPresetPolicy(modelScope(record))
+		if err != nil {
+			return request.ReasoningLevel
+		}
+	}
+	for _, candidate := range candidates {
+		if domain.ResolveModelReasoningLevel(request.Config.Kind, request.Model, candidate, "main") != candidate {
+			continue
+		}
+		choice := domain.ModelChoice{ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: candidate}
+		if !policy.Configured || slices.Contains(policy.Presets, choice) {
+			return candidate
+		}
+	}
+	return request.ReasoningLevel
 }

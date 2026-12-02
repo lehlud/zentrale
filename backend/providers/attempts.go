@@ -21,6 +21,9 @@ func observeAttempt(ctx context.Context, transport string, protocol inferencePro
 	}
 	usage := Result{}
 	readUsage(&usage, result, protocol)
+	if !usage.UsageKnown && IsOutputLimitError(failure) {
+		usage = failedResponseUsage(failure)
+	}
 	observer(domain.InferenceAttempt{
 		Transport: transport, DurationMillis: int(time.Since(started).Milliseconds()), SentBytes: sent,
 		Status: status, Outcome: attemptOutcome(failure), InputTokens: usage.InputTokens,
@@ -49,6 +52,8 @@ func attemptOutcome(failure error) string {
 		return "idle_timeout"
 	case errors.Is(failure, errStreamInterrupted):
 		return "stream_interrupted"
+	case IsOutputLimitError(failure):
+		return "output_limit"
 	}
 	var httpFailure *HTTPError
 	if errors.As(failure, &httpFailure) {

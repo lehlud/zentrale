@@ -328,7 +328,12 @@ func sanitizeResponseFailure(failure error, configuration domain.Provider) error
 }
 
 func (client *HTTPClient) Complete(ctx context.Context, request Request) (result Result, err error) {
-	defer func() { err = sanitizeResponseFailure(err, request.Config) }()
+	defer func() {
+		if IsOutputLimitError(err) {
+			result = failedResponseUsage(err)
+		}
+		err = sanitizeResponseFailure(err, request.Config)
+	}()
 
 	if request.Model.ID == "" || strings.ContainsAny(request.Model.ID, "?#\r\n") {
 		return Result{}, errors.New("select an available language model")

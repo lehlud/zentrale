@@ -112,6 +112,10 @@ may still be billed by the provider; their unavailable usage is not included in
 the completed response's token counts. Stopping the agent cancels retries.
 Invalid credentials, billing limits, and permanent response errors are not retried.
 
+When a conversation response reaches its output token limit, Zentrale makes one
+focused retry. It uses a lower reasoning level when enabled for the model. The
+retry has its own usage reservation and respects the account's remaining limits.
+
 ## Connect GitHub, GitLab, Gitea or Forgejo
 
 Git connections are available in Settings or directly in the project/source

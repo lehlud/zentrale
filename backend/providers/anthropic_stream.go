@@ -108,7 +108,9 @@ func (stream *anthropicStream) result() (map[string]any, error) {
 	case "model_context_window_exceeded":
 		return nil, &ResponseError{Reason: "model_context_window_exceeded"}
 	case "max_tokens":
-		return nil, errors.New("provider did not complete the response; retry the request")
+		failure := &ResponseError{Reason: "max_tokens"}
+		readUsage(&failure.usage, stream.message, protocolMessages)
+		return nil, failure
 	}
 
 	stream.message["content"] = orderedStreamItems(stream.blocks)

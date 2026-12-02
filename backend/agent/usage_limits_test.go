@@ -125,6 +125,38 @@ func TestUsageLimitsFailClosedWhenPricesOrOutputBoundsUnavailable(t *testing.T) 
 	}
 }
 
+func TestOutputLimitRetryRespectsMonthlyUsage(t *testing.T) {
+	for _, reportUsage := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unknown usage", true: "spent budget"}[reportUsage], func(t *testing.T) {
+			const quota = 200
+			calls := 0
+			limit := &providers.ResponseError{Reason: "max_output_tokens"}
+			provider := providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+				calls++
+				if calls != 1 || !request.SingleAttempt || request.MaxOutputTokens >= quota || request.MaxOutputTokens <= 0 {
+					t.Fatalf("unexpected provider request: %+v", request)
+				}
+				if reportUsage {
+					return providers.Result{
+						UsageKnown: true, InputTokens: quota - request.MaxOutputTokens, OutputTokens: request.MaxOutputTokens,
+					}, limit
+				}
+				return providers.Result{}, limit
+			})
+			engine, chat, _ := quotaTestEngine(t, domain.User{MonthlyTokenLimit: quota}, provider)
+			engine.liveResponses = make(map[string]domain.LiveResponse)
+			_, message, err := engine.completeVisible(t.Context(), chat.ID, providers.Request{})
+			want := error(limit)
+			if reportUsage {
+				want = errMonthlyTokens
+			}
+			if !errors.Is(err, want) || message.ID != "" || calls != 1 {
+				t.Fatal(message, calls, err)
+			}
+		})
+	}
+}
+
 func TestUsageLimitsStopFurtherCallsAfterFailedMeterWrite(t *testing.T) {
 	var calls int
 	provider := providerFunction(func(context.Context, providers.Request) (providers.Result, error) {

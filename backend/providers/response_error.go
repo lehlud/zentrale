@@ -32,6 +32,22 @@ func IsContextLimitError(err error) bool {
 	return errors.As(err, &httpFailure) && (httpFailure.contextLimit || isLimit(httpFailure.Code))
 }
 
+// IsOutputLimitError reports an explicitly truncated generation.
+func IsOutputLimitError(err error) bool {
+	var response *ResponseError
+	return errors.As(err, &response) && !IsCyberPolicyError(err) &&
+		(outputLimitReason(response.Reason) || outputLimitReason(response.Code))
+}
+
+func outputLimitReason(reason string) bool {
+	switch strings.ToLower(reason) {
+	case "max_output_tokens", "max_tokens", "length":
+		return true
+	default:
+		return false
+	}
+}
+
 // ResponseError retains the terminal provider diagnostic without retaining the
 // response envelope, unfinished text, encrypted reasoning or tool arguments.
 type ResponseError struct {
@@ -40,6 +56,7 @@ type ResponseError struct {
 	Param   string
 	Reason  string
 	status  int
+	usage   Result
 }
 
 func (failure *ResponseError) Error() string {
@@ -96,13 +113,25 @@ func responseFailure(envelope map[string]any) *ResponseError {
 		status = asInt(envelope["status_code"])
 	}
 
-	return &ResponseError{
+	failure := &ResponseError{
 		Code:    code,
 		Message: asString(detail["message"]),
 		Param:   asString(detail["param"]),
 		Reason:  asString(asObject(response["incomplete_details"])["reason"]),
 		status:  status,
 	}
+	if IsOutputLimitError(failure) {
+		readUsage(&failure.usage, response, protocolResponses)
+	}
+	return failure
+}
+
+func failedResponseUsage(err error) Result {
+	var failure *ResponseError
+	if errors.As(err, &failure) {
+		return failure.usage
+	}
+	return Result{}
 }
 
 func diagnosticField(value any, limit int) string {

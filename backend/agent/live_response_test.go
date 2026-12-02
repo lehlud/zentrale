@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lklehnert/zentrale/datastore"
 	"github.com/lklehnert/zentrale/domain"
 	"github.com/lklehnert/zentrale/providers"
 )
@@ -229,5 +230,98 @@ func TestRetriedLiveResponseReplacesTheDraftAndCommitsOnlyTheFinalAnswer(t *test
 	history, err := engine.loadHistory(agent.ID)
 	if err != nil || len(history) != 1 || history[0].Content != "Recovered answer" {
 		t.Fatal("discarded generation entered model history", history, err)
+	}
+}
+
+func TestOutputLimitRetriesOnceWithAFocusedRequest(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		fallback    string
+		single      bool
+		truncated   bool
+		repeatLimit bool
+	}{
+		{name: "lower effort", fallback: "medium"},
+		{name: "only original preset", fallback: "xhigh", truncated: true},
+		{name: "remains bounded", fallback: "medium", repeatLimit: true},
+		{name: "single attempt", single: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			limit := &providers.ResponseError{Reason: "max_output_tokens"}
+			var calls int
+			engine, record := testEngine(t, providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+				calls++
+				if calls == 1 {
+					request.OnText("discarded text")
+					result := providers.Result{UsageKnown: true, InputTokens: 10, OutputTokens: 120}
+					if test.truncated {
+						result.Truncated, result.Text = true, "discarded text"
+						result.Calls = []providers.Call{{Name: "unfinished call"}}
+						return result, nil
+					}
+					return result, limit
+				}
+				if request.CacheKey != "thread" || request.System != "system" || request.ReasoningLevel != test.fallback ||
+					len(request.Messages) != 2 || request.Messages[0].Content != "original task" ||
+					!strings.Contains(request.Messages[1].Content, "one focused next step") {
+					t.Fatalf("unexpected recovery request: %+v", request)
+				}
+				if test.repeatLimit {
+					return providers.Result{}, limit
+				}
+				request.OnText("recovered")
+				return providers.Result{Text: "recovered", UsageKnown: true, InputTokens: 20, OutputTokens: 30}, nil
+			}))
+			request := providers.Request{
+				Config: domain.Provider{ID: "main-provider", Kind: "openai"},
+				Model:  domain.LanguageModel{ID: "test", ReasoningLevels: []string{"xhigh", "medium"}},
+				System: "system", CacheKey: "thread", ReasoningLevel: "xhigh", SingleAttempt: test.single,
+				Messages: []domain.Message{{Role: "user", Content: "original task"}},
+			}
+			choice := domain.ModelChoice{ProviderID: request.Config.ID, ModelID: request.Model.ID, ReasoningLevel: "xhigh"}
+			policy := ModelPresetPolicy{Configured: true, Presets: []domain.ModelChoice{choice}}
+			if test.fallback == "medium" {
+				choice.ReasoningLevel = "medium"
+				policy.Presets = append(policy.Presets, choice)
+			}
+			if err := engine.Store.SetSetting("model_presets:"+ProjectModels, JSON(policy)); err != nil {
+				t.Fatal(err)
+			}
+
+			events, unsubscribe := engine.Subscribe()
+			defer unsubscribe()
+			result, message, err := engine.completeVisible(t.Context(), record.ID, request)
+			if test.single || test.repeatLimit {
+				want := 2
+				if test.single {
+					want = 1
+				}
+				if !providers.IsOutputLimitError(err) || message.ID != "" || calls != want {
+					t.Fatal(message, calls, err)
+				}
+				return
+			}
+			if err != nil || calls != 2 || message.Content != "recovered" || len(result.Calls) != 0 {
+				t.Fatal(result, message, calls, err)
+			}
+			start := nextLiveResponse(t, events)
+			reset := awaitLiveResponse(t, events, func(response domain.LiveResponse) bool {
+				return response.Snapshot && response.Status == "running" && response.Text == ""
+			})
+			if start.ID != message.ID || reset.ID != message.ID || reset.Revision <= start.Revision {
+				t.Fatal("retry created a second draft", start, reset, message)
+			}
+			now := time.Now()
+			usage, err := engine.Store.UsageReport(t.Context(), datastore.UsageReportFilter{
+				From: now.AddDate(0, 0, -1), To: now.AddDate(0, 0, 1),
+			})
+			var output int64
+			for _, row := range usage {
+				output += row.OutputTokens
+			}
+			if err != nil || output != 150 {
+				t.Fatalf("both attempts must be metered: output=%d, error=%v", output, err)
+			}
+		})
 	}
 }

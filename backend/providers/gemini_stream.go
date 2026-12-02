@@ -63,7 +63,11 @@ func (stream *geminiStream) result() (map[string]any, error) {
 	}
 
 	if stream.finish != "STOP" {
-		return nil, &ResponseError{Reason: stream.finish}
+		failure := &ResponseError{Reason: stream.finish}
+		if IsOutputLimitError(failure) {
+			readUsage(&failure.usage, map[string]any{"usageMetadata": stream.usage}, protocolGenerateContent)
+		}
+		return nil, failure
 	}
 
 	if stream.content == nil {
