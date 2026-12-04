@@ -158,9 +158,10 @@ func (engine *Engine) goalReviewContext(
 	// This is evidence for another agent, not provider conversation replay.
 	// Keep semantic calls and results without duplicating encrypted reasoning,
 	// signatures or provider response envelopes in the audit's user context.
+	// Each result needs its own preview because older entries may be dropped.
 	evidence := make([]map[string]any, 0, len(history))
 	remaining := goalReviewHistoryBytes - 2 // JSON array delimiters.
-	for _, message := range slices.Backward(modelHistoryWithToolBudget(history, goalReviewToolPreviewBytes, reviewToolOutputReference)) {
+	for _, message := range slices.Backward(modelHistoryWithToolBudget(history, goalReviewToolPreviewBytes, reviewToolOutputReference, false)) {
 		if candidate.ID != "" && message.ID == candidate.ID {
 			continue // The complete candidate is sent separately.
 		}

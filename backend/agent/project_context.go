@@ -116,21 +116,44 @@ func recentProjectContext(
 		first = prompt.start - offset
 	}
 
-	advance := 1
-	for boundary := first; boundary <= len(history); boundary += advance {
-		advance = 1
-		if reusing && boundary == first {
-			// Leave room for several append-only rounds after rotation.
-			advance = max(1, (len(history)-boundary)/3)
+	latestRound := len(history)
+	for index := len(history) - 1; index >= max(start, len(history)-recentProjectMessageLimit); index-- {
+		if history[index].Role == "assistant" {
+			latestRound = index
+			// User input can arrive between calls and results. Keep that
+			// whole batch when deciding whether to reserve room.
+			break
+		}
+		if history[index].Role == "user" && latestRound == len(history) {
+			latestRound = index
+		}
+	}
+	if !reusing {
+		first = min(first, latestRound)
+	}
+	headroom := max(0, min(recentBudget, budget)/4)
+	rotating := false
+	for boundary := first; boundary <= len(history); boundary++ {
+		recentLimit, viewLimit := recentBudget, budget
+		if prompt != nil && rotating && boundary < latestRound {
+			// Once a prefix has to change, leave room for several further
+			// rounds. The newest round can still use the full budget.
+			if latestRound < len(history) && history[boundary].Role == "tool" {
+				continue
+			}
+			recentLimit -= headroom
+			viewLimit -= headroom
 		}
 		recent := modelHistory(history[boundary:], window)
-		if estimateMessageTokens(recent, prompt) > recentBudget {
+		if estimateMessageTokens(recent, prompt) > recentLimit {
+			rotating = true
 			continue
 		}
 		view := runtimeContextView(history, recent, boundary, snapshots)
 		view = prompt.withObservations(restoreConversationBoundaryWithCalls(view, prompt.callIdentities))
 		cost := estimateMessageTokens(view, prompt)
-		if cost > budget {
+		if cost > viewLimit {
+			rotating = true
 			continue
 		}
 

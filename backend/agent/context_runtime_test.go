@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lklehnert/zentrale/domain"
 	"github.com/lklehnert/zentrale/providers"
@@ -212,6 +213,112 @@ func TestProjectContextPreservesProviderPrefixAcrossToolRoundsAndNoteUpdates(t *
 	if !strings.Contains(encoded, "Keep this original instruction.") || !strings.Contains(encoded, "Current finding 2") ||
 		strings.Contains(encoded, "Stored observation") || !strings.Contains(encoded, "New observation 23") {
 		t.Fatalf("rotation lost instructions, current notes or the latest observation: %v", err)
+	}
+}
+
+func TestProjectContextLeavesRoomAfterTokenRollover(t *testing.T) {
+	const window = 128000
+	instruction := domain.Message{ID: "user", Role: "user", Content: "Verify the build and keep any failures."}
+	history := []domain.Message{instruction}
+	for range 6 {
+		history = append(history, domain.Message{Role: "assistant", Content: "Earlier short observation"})
+	}
+	appendRound := func(size int) {
+		id := fmt.Sprintf("call-%d", len(history))
+		call := responseCalls(providers.Call{ID: id, Name: "read_file"})
+		history = append(history, domain.Message{ID: id, Role: "assistant", Wire: call.Wire},
+			domain.Message{ID: "result-" + id, Role: "tool", CallID: id, Content: strings.Repeat("x", size)})
+	}
+	prompt := &projectPrompt{start: -1}
+	prepare := func() []domain.Message {
+		t.Helper()
+		view, err := recentProjectContext(domain.Agent{}, history, 0, nil, "", window, 1000, 0, prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	for range 4 {
+		appendRound(13900)
+	}
+	before := prepare()
+	appendRound(13900)
+	rotated := prepare()
+	if prompt.start == 0 || !reflect.DeepEqual(rotated[0], instruction) ||
+		!reflect.DeepEqual(rotated[len(rotated)-2:], history[len(history)-2:]) ||
+		estimatedMessageTokens(rotated) >= estimatedMessageTokens(before) {
+		t.Fatal("rotation did not free room or lost the instruction or last tool batch")
+	}
+	for index := range 3 {
+		appendRound(6000)
+		next := prepare()
+		if len(next) != len(rotated)+2 || !reflect.DeepEqual(next[:len(rotated)], rotated) {
+			t.Fatalf("round %d after overflow rewrote the provider prefix", index)
+		}
+		rotated = next
+	}
+}
+
+func TestProjectContextStartsAtNewestCompleteToolBatch(t *testing.T) {
+	var calls []providers.Call
+	var outputs []domain.Message
+	for index := range 18 {
+		id := fmt.Sprintf("call-%d", index)
+		calls = append(calls, providers.Call{ID: id, Name: "read_file"})
+		outputs = append(outputs, domain.Message{Role: "tool", CallID: id, ToolName: "read_file", Content: "Evidence"})
+	}
+	assistant := domain.Message{Role: "assistant", Wire: responseCalls(calls...).Wire}
+	history := append([]domain.Message{{Role: "user", Content: "Review these files."}, assistant}, outputs...)
+	view, err := recentProjectContext(domain.Agent{}, history, 0, nil, "", 128000, 1000, 0, &projectPrompt{start: -1})
+	if err != nil || !reflect.DeepEqual(view, history) {
+		t.Fatal("the initial cache window separated the newest results from their tool calls", err)
+	}
+}
+
+func TestProjectSteeringAppendsToExistingModelPrefix(t *testing.T) {
+	entered, resume := make(chan struct{}), make(chan struct{}, 1)
+	defer close(resume)
+	const steering = "Use the latest build output."
+	var before []domain.Message
+	var completed atomic.Bool
+	engine, record := testEngine(t, providerFunction(func(ctx context.Context, request providers.Request) (providers.Result, error) {
+		if before == nil {
+			before = request.Messages
+			close(entered)
+			// A user instruction can interrupt inference. Return no
+			// executable calls from the superseded request.
+			select {
+			case <-resume:
+			case <-ctx.Done():
+			}
+			return providers.Result{Text: "Checking the build."}, nil
+		}
+		if len(request.Messages) <= len(before) || !reflect.DeepEqual(request.Messages[:len(before)], before) ||
+			!strings.Contains(JSON(request.Messages[len(before):]), steering) {
+			t.Error("steering did not append to the current provider prefix")
+		}
+		completed.Store(true)
+		return providers.Result{Text: "Verified the latest build."}, nil
+	}))
+	for index := range 20 {
+		if err := engine.appendMessage(record.ID, "assistant", fmt.Sprintf("Prior round %d", index), "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := engine.Prompt(record.ID, "Verify the build."); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial provider call did not start")
+	}
+	if _, err := engine.SubmitInput(record.ID, "prompt-cache-steering", steering, "steer"); err != nil {
+		t.Fatal(err)
+	}
+	resume <- struct{}{}
+	if finished := waitForAgent(t, engine, record.ID); finished.Error != "" || !completed.Load() {
+		t.Fatalf("steered inference failed: %s", finished.Error)
 	}
 }
 

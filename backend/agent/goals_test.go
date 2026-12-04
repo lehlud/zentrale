@@ -70,6 +70,13 @@ func TestGoalReviewBoundsEvidenceAndSendsTheCandidateOnce(t *testing.T) {
 	engine, agent := testEngine(t, nil)
 	for index := range 12 {
 		content := JSON(map[string]any{"result": fmt.Sprint(index) + strings.Repeat(" source evidence", 360)})
+		if index == 0 || index == 11 {
+			// The latest receipt repeats stdout from a job outside the
+			// reviewer excerpt. Its preview must stand on its own.
+			content = JSON(map[string]any{"result": map[string]any{
+				"job": domain.Job{ID: fmt.Sprint(index), Status: "completed", Output: strings.Repeat(" actual verification", 70)},
+			}})
+		}
 		if err := engine.appendMessage(agent.ID, "tool", content, "", fmt.Sprint(index), "exec_command"); err != nil {
 			t.Fatal(err)
 		}
@@ -84,6 +91,7 @@ func TestGoalReviewBoundsEvidenceAndSendsTheCandidateOnce(t *testing.T) {
 	}
 	evidence := view["recentHistory"].([]map[string]any)
 	if len(evidence) == 0 || len(JSON(evidence)) > goalReviewHistoryBytes || evidence[len(evidence)-1]["callId"] != "11" ||
+		evidence[0]["callId"] == "0" || !strings.Contains(JSON(evidence[len(evidence)-1]), "actual verification") ||
 		strings.Count(JSON(view), candidate.Content) != 1 {
 		t.Fatal("goal-review projection lost recent evidence or exceeded its optional history budget")
 	}

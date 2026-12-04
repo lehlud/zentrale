@@ -139,7 +139,13 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 				memoryTurn := &shortChatMemoryTurn{chatID: agentID, inputRevision: processedRevision}
 				turnContext = context.WithValue(turnContext, shortChatMemoryKey{}, memoryTurn)
 			} else {
-				projectContext = &projectPrompt{start: -1}
+				if projectContext == nil || turnModel != choice {
+					projectContext = &projectPrompt{start: -1}
+				} else {
+					// Steering appends to this transcript. Keep its window
+					// while giving the new user input its own retry budget.
+					projectContext.limit = 0
+				}
 				turnContext = context.WithValue(turnContext, projectPromptKey{}, projectContext)
 			}
 			turnRevision, turnModel = processedRevision, choice

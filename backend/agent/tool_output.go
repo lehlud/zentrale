@@ -18,7 +18,7 @@ const maximumModelToolOutputBytes = 16000
 // logs remain complete; an agent can recover omitted bytes with tool_output.
 func modelHistory(history []domain.Message, contextWindow int) []domain.Message {
 	budget := max(1024, min(maximumModelToolOutputBytes, contextWindow/2))
-	return modelHistoryWithToolBudget(history, budget, ownToolOutputReference)
+	return modelHistoryWithToolBudget(history, budget, ownToolOutputReference, true)
 }
 
 type toolOutputReference func(message domain.Message, offset, limit int) map[string]any
@@ -30,17 +30,30 @@ func ownToolOutputReference(message domain.Message, offset, limit int) map[strin
 	}
 }
 
-func modelHistoryWithToolBudget(history []domain.Message, budget int, readOutput toolOutputReference) []domain.Message {
+func modelHistoryWithToolBudget(history []domain.Message, budget int, readOutput toolOutputReference, deduplicate bool) []domain.Message {
 	result := append([]domain.Message(nil), history...)
-	seen := map[string]string{}
+	var seen map[string]string
+	var jobOutputs map[jobOutputKey]string
+	if deduplicate {
+		seen = make(map[string]string)
+		jobOutputs = make(map[jobOutputKey]string)
+	}
+	var assistant domain.Message
 
 	for index, message := range result {
+		if message.Role == "assistant" {
+			assistant = message
+		}
 		if message.Role != "tool" {
+			continue
+		}
+		if observation, ok := projectJobObservation(message, assistant, budget, readOutput, jobOutputs); ok {
+			result[index].Content = observation
 			continue
 		}
 		// References depend only on earlier results in this window. Rotation
 		// starts with the actual result again; stored evidence stays complete.
-		if message.ID != "" && message.AgentID != "" && message.ToolName != "tool_output" &&
+		if deduplicate && message.ID != "" && message.AgentID != "" && message.ToolName != "tool_output" &&
 			len(message.Content) >= 1024 && !toolOutputHasFailure(message.Content) && json.Valid([]byte(message.Content)) {
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(message.Content)))
 			key := message.AgentID + ":" + message.ToolName + ":" + digest
@@ -59,9 +72,7 @@ func modelHistoryWithToolBudget(history []domain.Message, budget int, readOutput
 			}
 		}
 
-		observation := compactJobObservation(message, readOutput)
-		if len(observation) <= budget {
-			result[index].Content = observation
+		if len(message.Content) <= budget {
 			continue
 		}
 
@@ -97,63 +108,6 @@ func modelHistoryWithToolBudget(history []domain.Message, budget int, readOutput
 	return result
 }
 
-// Observation tools repeatedly return the launch command, which can itself be
-// an entire script. Keep its original record, not another copy in every poll.
-// Other tool results are deliberately untouched: a field named "command" in an
-// application document is not launch metadata.
-func compactJobObservation(message domain.Message, readOutput toolOutputReference) string {
-	if message.ID == "" {
-		return message.Content
-	}
-
-	switch message.ToolName {
-	case "job_status", "job_logs", "job_wait", "write_stdin":
-	default:
-		return message.Content
-	}
-
-	var envelope map[string]json.RawMessage
-	if json.Unmarshal([]byte(message.Content), &envelope) != nil {
-		return message.Content
-	}
-
-	var result map[string]json.RawMessage
-	if json.Unmarshal(envelope["result"], &result) != nil || result == nil {
-		return message.Content
-	}
-
-	job := result
-	nested := false
-	if raw, found := result["job"]; found {
-		job = nil
-		if json.Unmarshal(raw, &job) != nil || job == nil {
-			return message.Content
-		}
-
-		nested = true
-	}
-
-	if _, found := job["command"]; !found || job["id"] == nil || job["status"] == nil {
-		return message.Content
-	}
-
-	delete(job, "command")
-	if nested {
-		result["job"] = json.RawMessage(JSON(job))
-	}
-
-	envelope["result"] = json.RawMessage(JSON(result))
-	envelope["observation"] = json.RawMessage(JSON("Repeated launch command omitted; all output and status retained."))
-	envelope["readOriginal"] = json.RawMessage(JSON(readOutput(message, 0, 4096)))
-
-	compact := JSON(envelope)
-	if len(compact) >= len(message.Content) {
-		return message.Content
-	}
-
-	return compact
-}
-
 func toolOutputError(content string) string {
 	// The result can be any JSON value. Preserve an explicit outer failure even
 	// when its partial result does not match the known job/result structures.
@@ -186,7 +140,7 @@ func toolOutputError(content string) string {
 		return result.Result.Error
 	}
 
-	if result.Result.Status == "failed" || result.Result.Status == "interrupted" {
+	if result.Result.Status == "failed" || result.Result.Status == "interrupted" || result.Result.Status == "timed_out" {
 		return "job " + result.Result.Status
 	}
 
@@ -194,7 +148,7 @@ func toolOutputError(content string) string {
 		return result.Result.Job.Error
 	}
 
-	if result.Result.Job.Status == "failed" || result.Result.Job.Status == "interrupted" {
+	if result.Result.Job.Status == "failed" || result.Result.Job.Status == "interrupted" || result.Result.Job.Status == "timed_out" {
 		return "job " + result.Result.Job.Status
 	}
 
@@ -218,7 +172,7 @@ func toolOutputHasFailure(content string) bool {
 			if message, ok := value["error"]; ok && message != nil && message != "" && message != false {
 				return true
 			}
-			if value["status"] == "failed" || value["status"] == "interrupted" {
+			if value["status"] == "failed" || value["status"] == "interrupted" || value["status"] == "timed_out" {
 				return true
 			}
 			for _, child := range value {
