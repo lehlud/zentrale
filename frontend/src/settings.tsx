@@ -12,6 +12,7 @@ import { Failure, Inspect, Title, useAction } from "./ui";
 import { AccountSettings } from "./account-settings";
 import { FileShareSettings } from "./file-share-settings";
 import { ShortChatSettings } from "./short-chat-settings";
+import { ShortChatMemorySettings } from "./short-chat-memory";
 import { PolicyHandoverSettings } from "./policy-handover-settings";
 
 export function Settings({ admin }: { admin: boolean }) {
@@ -20,6 +21,7 @@ export function Settings({ admin }: { admin: boolean }) {
     <>
       <Title>{t("Persönliche Einstellungen")}</Title>
       <div className="max-w-4xl space-y-8">
+        <ShortChatMemorySettings />
         <GitConnections />
         <HuggingFaceSettings />
         <CommitIdentitySettings />

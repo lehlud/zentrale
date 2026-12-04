@@ -532,6 +532,7 @@ export type Mutation = {
   testProvider: boolean | null;
   trustHostKey: boolean | null;
   trustRepositoryHostKey: boolean | null;
+  updateShortChatMemory: ShortChatMemory | null;
 };
 export type Note = {
   agentId: string;
@@ -749,6 +750,7 @@ export type Query = {
   shortChatDocuments: Array<ShortChatDocument | null> | null;
   shortChatLocalAvailable: boolean | null;
   shortChatLocalIssue: string | null;
+  shortChatMemory: ShortChatMemory | null;
   shortChatModelOptions: ModelPresetPolicy | null;
   shortChats: Array<Agent | null> | null;
   shortChatSettings: ShortChatSettings | null;
@@ -784,6 +786,17 @@ export type ShortChatDocument = {
   id: string;
   name: string;
   size: number;
+};
+export type ShortChatMemory = {
+  enabled: boolean;
+  entries: Array<ShortChatMemoryEntry>;
+  revision: number;
+};
+export type ShortChatMemoryEntry = {
+  id: string;
+  pending: boolean;
+  text: string;
+  updatedAt: string;
 };
 export type ShortChatSettings = {
   local: boolean;

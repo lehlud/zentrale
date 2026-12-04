@@ -135,7 +135,10 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		if turnContext == nil || turnRevision != processedRevision || turnModel != choice {
 			providers.CloseResponsesTurn(turnContext)
 			turnContext = withTurnImages(withToolFeedback(providers.WithResponsesTurn(ctx)), agentID)
-			if !shortChat {
+			if shortChat {
+				memoryTurn := &shortChatMemoryTurn{chatID: agentID, inputRevision: processedRevision}
+				turnContext = context.WithValue(turnContext, shortChatMemoryKey{}, memoryTurn)
+			} else {
 				projectContext = &projectPrompt{start: -1}
 				turnContext = context.WithValue(turnContext, projectPromptKey{}, projectContext)
 			}
@@ -148,6 +151,14 @@ func (engine *Engine) loop(ctx context.Context, agentID string) (uint64, error) 
 		var tools []providers.Tool
 		if shortChat {
 			system, tools = shortChatPrompt, engine.shortChatTools(agentID)
+			recall, writable, err := engine.shortChatRecall(roundContext, agentRecord, configuration.Model.ContextWindow)
+			if err != nil {
+				return processedRevision, err
+			}
+			system += recall
+			if writable {
+				tools = append(tools, shortChatMemoryTool())
+			}
 			additional, err := engine.ShortChatSystemPrompt()
 			if err != nil {
 				return processedRevision, err

@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     expires_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS user_sessions_account ON user_sessions(user_id);
+CREATE TABLE IF NOT EXISTS short_chat_memory (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    enabled BOOLEAN NOT NULL DEFAULT 1,
+    revision INTEGER NOT NULL,
+    entries TEXT NOT NULL CHECK(json_valid(entries) AND json_type(entries)='array')
+);
 CREATE TABLE IF NOT EXISTS attachment_blobs (
     agent_id VARCHAR NOT NULL, project_id VARCHAR NOT NULL, id VARCHAR NOT NULL,
     metadata TEXT NOT NULL CHECK(json_valid(metadata)), bytes BLOB NOT NULL,
@@ -108,6 +114,7 @@ func initializeSchema(db *sql.DB) error {
 		"SELECT token_hash,expires_at FROM sessions LIMIT 0",
 		"SELECT " + accountColumns + " FROM users LIMIT 0",
 		"SELECT token_hash,user_id,expires_at FROM user_sessions LIMIT 0",
+		"SELECT user_id,enabled,revision,entries FROM short_chat_memory LIMIT 0",
 		"SELECT kind,id,parent_id,data,created_at FROM resources LIMIT 0",
 		"SELECT id,type,agent_id,data,created_at FROM events LIMIT 0",
 		"SELECT agent_id,project_id,id,metadata,bytes FROM attachment_blobs LIMIT 0",

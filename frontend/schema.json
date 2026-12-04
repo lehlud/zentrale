@@ -5200,6 +5200,14 @@
               "name": "Boolean",
               "ofType": null
             }
+          },
+          {
+            "name": "updateShortChatMemory",
+            "type": {
+              "kind": "OBJECT",
+              "name": "ShortChatMemory",
+              "ofType": null
+            }
           }
         ],
         "inputFields": null,
@@ -7413,6 +7421,14 @@
             }
           },
           {
+            "name": "shortChatMemory",
+            "type": {
+              "kind": "OBJECT",
+              "name": "ShortChatMemory",
+              "ofType": null
+            }
+          },
+          {
             "name": "shortChatModelOptions",
             "type": {
               "kind": "OBJECT",
@@ -7992,6 +8008,111 @@
         "inputFields": null,
         "kind": "OBJECT",
         "name": "ShortChatDocument"
+      },
+      {
+        "fields": [
+          {
+            "name": "enabled",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "Boolean",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "entries",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "LIST",
+                "name": null,
+                "ofType": {
+                  "kind": "NON_NULL",
+                  "name": null,
+                  "ofType": {
+                    "kind": "OBJECT",
+                    "name": "ShortChatMemoryEntry"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "revision",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "Int",
+                "ofType": null
+              }
+            }
+          }
+        ],
+        "inputFields": null,
+        "kind": "OBJECT",
+        "name": "ShortChatMemory"
+      },
+      {
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "pending",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "Boolean",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "text",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          },
+          {
+            "name": "updatedAt",
+            "type": {
+              "kind": "NON_NULL",
+              "name": null,
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              }
+            }
+          }
+        ],
+        "inputFields": null,
+        "kind": "OBJECT",
+        "name": "ShortChatMemoryEntry"
       },
       {
         "fields": [

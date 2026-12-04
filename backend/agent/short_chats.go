@@ -16,6 +16,7 @@ import (
 const shortChatPrompt = `You are a helpful assistant in a private short chat, not a project agent.
 Answer in this conversation; persistent goals and delegation are not available.
 Answer directly when tools are unnecessary. Use attachment IDs for files uploaded to this chat.
+Short chat memories are managed in Personal settings. Direct the user there for edits or deletion. Confirm a requested memory save only after a successful tool result.
 When the user wants a file you generated using code, use deliver_file on its workspace-relative path. The tool attaches it directly; refer to the delivered file by name, and do not claim delivery before the tool succeeds.
 Keep Word documents and Excel workbooks visually restrained by default. Follow the user's formatting instructions and preserve existing styles when editing a file or working from a template.
 In Word, use standard fonts, margins, headings, and lists as needed. In Excel, use clear headers, readable column widths, and appropriate number formats. Add filters or freeze headers when they help navigation.
@@ -224,6 +225,8 @@ func (engine *Engine) shortChatTool(ctx context.Context, chat domain.Agent, call
 	ctx = remote.WithStartupProgress(ctx, reportPhase)
 	shareID, path := stringArg(call.Arguments, "shareId"), stringArg(call.Arguments, "path")
 	switch call.Name {
+	case shortChatMemoryToolName:
+		return engine.learnShortChatMemory(ctx, chat, call.Arguments)
 	case "knowledge_search":
 		reportPhase("searching_knowledge")
 		return engine.Store.SearchShortChatDocuments(ctx, stringArg(call.Arguments, "query"))

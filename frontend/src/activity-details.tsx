@@ -28,6 +28,7 @@ const toolLabels: Record<string, string> = {
   write_file: "Datei schreiben",
   apply_patch: "Dateien ändern",
   code_mode: "Werkzeuge kombinieren",
+  chat_memory: "Kurzchat-Erinnerung speichern",
   tool_search: "Werkzeug suchen",
   create_goal: "Ziel setzen",
   get_goal: "Ziel ansehen",

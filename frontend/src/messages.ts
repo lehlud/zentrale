@@ -1,6 +1,19 @@
 // German source labels are stable translation keys. Keep technical identifiers,
 // user content and provider model names outside this dictionary.
 export const english: Record<string, string> = {
+  "Erinnerungen für Kurzchats": "Short chat memories",
+  "Kurzchats können sich dauerhaft gemeinte Präferenzen merken und Lernvorschläge machen. Gespeicherte Erinnerungen werden bei aktiver Funktion an das gewählte Chatmodell gesendet.":
+    "Short chats can remember lasting preferences and suggest lessons. When enabled, saved memories are sent to the model you choose for the chat.",
+  "Erinnerungen verwenden": "Use memories",
+  "Erinnerung hinzufügen": "Add memory",
+  "Erinnerung bearbeiten": "Edit memory",
+  "Erinnerung löschen": "Delete memory",
+  "Noch keine Erinnerungen.": "No memories yet.",
+  "Kurzchat-Erinnerung speichern": "Save short chat memory",
+  Erinnerung: "Memory",
+  Lernvorschlag: "Suggested lesson",
+  Übernehmen: "Accept",
+  Löschen: "Delete",
   "Persönliche Provider": "Personal providers",
   "Persönliche Fernmaschinen": "Personal remote machines",
   "Persönliche SSH-Schlüssel": "Personal SSH keys",
