@@ -73,7 +73,10 @@ The workspace root must identify the same shared filesystem on every member.
 Zentrale checks a project marker on failover and rejects a missing share rather
 than creating an empty replacement. Pool limits count concurrent host use across
 agents and background jobs. `single_user` checks for other logged-in users before
-and during execution.
+and during execution. Verified SSH sessions that only carry transport do not
+count as occupancy. It takes two consecutive occupancy checks to interrupt a
+running job. If a pool search reaches its timeout, the next attempt can resume
+with the first unchecked member.
 
 ## Host keys and certificate authorities
 

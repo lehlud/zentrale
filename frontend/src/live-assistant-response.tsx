@@ -22,6 +22,7 @@ const phaseLabels: Record<string, string> = {
   connecting: "Verbindung zur Maschine wird hergestellt …",
   retrying_connection:
     "Verbindung unterbrochen, Umgebung wird automatisch erneut geprüft …",
+  waiting_pool: "Wartet auf einen freien Rechner im Pool …",
   checking_sandbox: "Sandbox wird geprüft …",
   recovering_sandbox: "Umgebung wird wiederhergestellt …",
   workspace: "Projektverzeichnis wird vorbereitet …",

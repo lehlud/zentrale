@@ -1,12 +1,42 @@
 package datastore
 
 import (
+	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lklehnert/zentrale/domain"
 )
+
+func TestSharedUsageReportSeeksProviderAndDate(t *testing.T) {
+	store := newUsageReportStore(t)
+	rows, err := store.readDB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+sharedUsageReportQuery,
+		sql.Named("from_day", "2026-04-03"), sql.Named("to_day", "2026-04-05"),
+		sql.Named("initial_user", "initial"), sql.Named("user_filter", ""), sql.Named("project_filter", ""),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(detail, "resource_usage_provider_day (<expr>=? AND created_at>? AND created_at<?)") {
+			return
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Fatalf("expected indexed provider and date lookup, got %v", plan)
+}
 
 func newUsageReportStore(t *testing.T) *Instance {
 	t.Helper()

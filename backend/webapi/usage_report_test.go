@@ -18,6 +18,13 @@ func TestUsageReportViewerScope(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
+	for _, provider := range []struct{ id, owner string }{
+		{"shared", ""}, {"personal", "admin"},
+	} {
+		if err := store.Save("provider", provider.id, "", domain.Provider{ID: provider.id, OwnerID: provider.owner}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, project := range []domain.Project{
 		{ID: "bob-project", OwnerID: "bob", MemberIDs: []string{"alice"}},
 		{ID: "bob-private", OwnerID: "bob"},
@@ -31,9 +38,14 @@ func TestUsageReportViewerScope(t *testing.T) {
 		{ID: "bob-chat", ChatOwnerID: "bob"},
 		{ID: "bob-agent", ProjectID: "bob-project"},
 	} {
-		usage := domain.Usage{ID: agent.ID, AgentID: agent.ID, ModelID: agent.ID, InputTokens: 42}
+		usage := domain.Usage{ID: agent.ID, AgentID: agent.ID, ProviderID: "shared", ModelID: agent.ID, InputTokens: 42}
 		if err := store.SaveUsage(usage, agent); err != nil {
 			t.Fatal(err)
+		}
+		for _, id := range []string{"personal", "removed"} {
+			if err := store.SaveUsage(domain.Usage{ID: agent.ID + id, AgentID: agent.ID, ProviderID: id, ModelID: id, InputTokens: 123}, agent); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
@@ -61,7 +73,7 @@ func TestUsageReportViewerScope(t *testing.T) {
 		{name: "other account", user: alice, argument: `(userId: "bob")`, wantError: errAdministratorRequired},
 		{name: "shared project does not grant dashboard access", user: alice, argument: `(projectId: "bob-project")`, wantError: errAdministratorRequired},
 		{name: "nonmember project", user: alice, argument: `(projectId: "bob-private")`, wantError: errAdministratorRequired},
-		{name: "admin all usage", user: admin, wantModels: []string{"alice-chat", "bob-agent", "bob-chat"}},
+		{name: "admin usage excludes personal and unknown providers", user: admin, wantModels: []string{"alice-chat", "bob-agent", "bob-chat"}},
 		{name: "admin billing metadata without membership", user: admin, argument: `(userId: "bob", projectId: "bob-project")`, wantModels: []string{"bob-agent"}},
 	}
 	for _, test := range tests {

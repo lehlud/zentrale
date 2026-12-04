@@ -237,6 +237,8 @@ export const english: Record<string, string> = {
     "Model connection interrupted, retrying …",
   "Verbindung unterbrochen, Umgebung wird automatisch erneut geprüft …":
     "Connection interrupted, automatically rechecking the environment …",
+  "Wartet auf einen freien Rechner im Pool …":
+    "Waiting for an available machine in the pool …",
   Denkintensität: "Reasoning effort",
   "Standard (regulär)": "Default (regular)",
   "Provider-Standard": "Provider default",

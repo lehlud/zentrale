@@ -31,11 +31,21 @@ func TestBackgroundConnectionRecoversAfterSeveralTransientFailures(t *testing.T)
 	calls, notices := 0, 0
 	err := retryConnectionUntilReady(context.Background(), 0, 0, func(context.Context) error {
 		calls++
-		if calls < 5 {
+		switch calls {
+		case 1, 2:
 			return &ProjectConnectionError{Cause: syscall.ECONNREFUSED}
+		case 3:
+			return &ProjectConnectionError{Cause: &remote.PoolUnavailableError{PoolID: "cip", Candidates: 3, Checked: 3, Occupied: 3}}
+		case 4:
+			return &ProjectConnectionError{Cause: &remote.PoolUnavailableError{PoolID: "cip", Candidates: 3, Checked: 3, Reserved: 3}}
 		}
 		return nil
-	}, func(error) { notices++ })
+	}, func(failure error) {
+		notices++
+		if waitingForPool(failure) != (calls >= 3) {
+			t.Fatalf("unexpected pool wait status for %v", failure)
+		}
+	})
 	if err != nil || calls != 5 || notices != 4 {
 		t.Fatalf("background task stopped instead of waiting: calls=%d notices=%d error=%v", calls, notices, err)
 	}

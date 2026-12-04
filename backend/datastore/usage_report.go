@@ -11,14 +11,29 @@ import (
 // UsageReportFilter uses the UTC day interval [From, To). Nonempty UserID and
 // ProjectID are exact filters; callers must authorize the requested scope.
 type UsageReportFilter struct {
-	From      time.Time
-	To        time.Time
-	UserID    string
-	ProjectID string
+	From                time.Time
+	To                  time.Time
+	UserID              string
+	ProjectID           string
+	SharedProvidersOnly bool
 }
 
-const usageReportSQL = `WITH usage_window AS (
-	SELECT * FROM resources WHERE kind = 'usage' AND :from_day <= created_at AND created_at < :to_day
+const usageReportWindow = `WITH usage_window AS (
+	SELECT id, parent_id, data, created_at FROM resources`
+
+const usageReportDateFilter = `
+	WHERE kind = 'usage' AND :from_day <= created_at AND created_at < :to_day`
+
+// Use the provider and date index to discard personal usage before reading or
+// aggregating its JSON. An absent provider cannot be verified as shared.
+// Unary + preserves each id value and removes its column affinity so SQLite
+// can seek on the JSON expression, which has no affinity.
+const sharedUsageProviders = `
+	AND json_extract(data,'$.providerId') IN (
+		SELECT +id FROM resources WHERE kind='provider' AND coalesce(data->>'ownerId', '')=''
+	)`
+
+const usageReportAggregation = `
 ), attributed AS (` + attributionSelect + ` FROM usage_window AS usage` + attributionJoins + `
 ), scoped AS (
 	SELECT substr(created_at, 1, 10) AS day,
@@ -45,13 +60,19 @@ SELECT day, provider_id, model_id, user_id, project_id, purpose,
 FROM scoped GROUP BY day, provider_id, model_id, user_id, project_id, purpose
 ORDER BY day DESC, provider_id, model_id, user_id, project_id, purpose`
 
+const sharedUsageReportQuery = usageReportWindow + ` INDEXED BY resource_usage_provider_day` + usageReportDateFilter + sharedUsageProviders + usageReportAggregation
+
 // UsageReport groups every matching row, not just the current activity page.
 func (instance *Instance) UsageReport(ctx context.Context, filter UsageReportFilter) ([]domain.UsageReportRow, error) {
 	if instance == nil || instance.Closed() {
 		return nil, errClosed
 	}
 
-	rows, err := instance.readDB().QueryContext(ctx, usageReportSQL,
+	query := usageReportWindow + usageReportDateFilter + usageReportAggregation
+	if filter.SharedProvidersOnly {
+		query = sharedUsageReportQuery
+	}
+	rows, err := instance.readDB().QueryContext(ctx, query,
 		sql.Named("from_day", filter.From.UTC().Format(time.DateOnly)),
 		sql.Named("to_day", filter.To.UTC().Format(time.DateOnly)),
 		sql.Named("initial_user", (domain.Project{}).Owner()),

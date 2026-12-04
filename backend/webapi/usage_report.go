@@ -44,7 +44,7 @@ func (server *Server) resolveUsageReport(params graphql.ResolveParams) (any, err
 	}
 
 	rows, err := server.Store.UsageReport(params.Context, datastore.UsageReportFilter{
-		From: from, To: to, UserID: userID, ProjectID: projectID,
+		From: from, To: to, UserID: userID, ProjectID: projectID, SharedProvidersOnly: true,
 	})
 	if err != nil {
 		return nil, err

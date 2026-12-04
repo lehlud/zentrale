@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS resources (
 CREATE INDEX IF NOT EXISTS resource_parent ON resources(kind,parent_id,created_at,id);
 CREATE INDEX IF NOT EXISTS resource_message_instruction ON resources(parent_id,created_at,id)
     WHERE kind='message' AND ` + instructionMessageRoles + `;
+CREATE INDEX IF NOT EXISTS resource_usage_provider_day ON resources(json_extract(data,'$.providerId'),created_at)
+    WHERE kind='usage';
 CREATE INDEX IF NOT EXISTS resource_owner ON resources(parent_id,kind);
 CREATE INDEX IF NOT EXISTS resource_agent ON resources(json_extract(data,'$.agentId'));
 CREATE INDEX IF NOT EXISTS resource_project ON resources(json_extract(data,'$.projectId'));

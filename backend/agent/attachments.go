@@ -322,7 +322,7 @@ func (engine *Engine) prepareTurnAttachments(ctx context.Context, agentID string
 		return err
 	}, func(failure error) {
 		waiting = true
-		engine.setRunState(agentID, "retrying_connection", failure)
+		engine.reportConnectionRetry(agentID, failure)
 		engine.releaseConnection(agentID)
 	})
 	if waiting && err == nil {

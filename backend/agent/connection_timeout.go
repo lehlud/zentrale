@@ -14,8 +14,7 @@ import (
 
 // retryConnectionPreparation gives a contended startup one fresh budget, not an
 // unbounded retry loop. Caller cancellation/deadlines and engine shutdown always
-// win. This is deliberately not a general tool/network retry mechanism: only
-// typed transport failures and managed guest initialization failures qualify.
+// win. Only transient environment failures qualify.
 func retryConnectionPreparation(ctx context.Context, budget, backoff time.Duration, prepare func(context.Context) error) error {
 	const attempts = 2
 	for attempt := 1; attempt <= attempts; attempt++ {
@@ -91,6 +90,10 @@ func retryablePreparationFailure(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
 	}
+	var occupied *remote.MachineOccupiedError
+	if waitingForPool(err) || errors.As(err, &occupied) {
+		return true
+	}
 	var startup *remote.VMStartupFailure
 	if errors.As(err, &startup) {
 		// The remote runner has already tried its compatible CPU configuration.
@@ -110,4 +113,9 @@ func retryablePreparationFailure(err error) bool {
 		errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) ||
 		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) ||
 		errors.Is(err, syscall.ENETUNREACH) || (errors.As(err, &transport) && transport.Timeout())
+}
+
+func waitingForPool(err error) bool {
+	var failure *remote.PoolUnavailableError
+	return errors.As(err, &failure) && (failure.Occupied > 0 || failure.Reserved > 0)
 }

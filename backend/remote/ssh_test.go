@@ -19,15 +19,16 @@ import (
 )
 
 type sshFixture struct {
-	listener     net.Listener
-	hostKey      ssh.PublicKey
-	occupancy    string
-	editorSocket string
-	editorStarts int
-	executions   int
-	mutex        sync.Mutex
-	connections  []net.Conn
-	workers      sync.WaitGroup
+	listener      net.Listener
+	hostKey       ssh.PublicKey
+	occupancy     string
+	occupancyGate <-chan struct{}
+	editorSocket  string
+	editorStarts  int
+	executions    int
+	mutex         sync.Mutex
+	connections   []net.Conn
+	workers       sync.WaitGroup
 }
 
 func newSSHFixture(t *testing.T, occupancy string) *sshFixture {
@@ -150,8 +151,14 @@ func (fixture *sshFixture) serve(socket net.Conn, configuration *ssh.ServerConfi
 						return
 					}
 
-					if strings.Contains(payload.Command, "who |") {
-						_, _ = io.WriteString(channel, fixture.occupancy)
+					if strings.Contains(payload.Command, "sessions=$(who)") {
+						fixture.mutex.Lock()
+						gate := fixture.occupancyGate
+						fixture.mutex.Unlock()
+						if gate != nil {
+							<-gate
+						}
+						_, _ = io.WriteString(channel, "shell startup diagnostic\nZENTRALE_OCCUPANCY:"+strings.Join(strings.Fields(fixture.occupancy), " ")+"\n")
 					} else if payload.Command == shellCommand("stream") {
 						_, _ = io.WriteString(channel, "first chunk\n")
 						time.Sleep(20 * time.Millisecond)
@@ -372,5 +379,30 @@ func TestSingleUserFailoverSkipsOccupiedMachine(t *testing.T) {
 
 	if machine.ID != "failover/available" {
 		t.Fatalf("occupied machine was selected: %s", machine.ID)
+	}
+
+	// Simulate a first machine consuming the connection budget during its
+	// occupancy check. The next search should begin with the rest of the pool.
+	gate := make(chan struct{})
+	defer close(gate)
+	busy.mutex.Lock()
+	busy.occupancyGate = gate
+	busy.mutex.Unlock()
+	attempt, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, _, err = manager.Connect(attempt, project, "agent", "", nil)
+	var unavailable *PoolUnavailableError
+	if !errors.As(err, &unavailable) || !errors.Is(err, context.DeadlineExceeded) || unavailable.Checked != 1 {
+		t.Fatalf("expected a timed-out partial pool search, got %v", err)
+	}
+	retry, cancelRetry := context.WithTimeout(context.Background(), time.Second)
+	defer cancelRetry()
+	connection, machine, err = manager.Connect(retry, project, "agent", "", nil)
+	if err != nil {
+		t.Fatalf("search did not resume after the slow machine: %v", err)
+	}
+	defer connection.Close()
+	if machine.ID != "failover/available" {
+		t.Fatalf("unexpected machine after resuming pool search: %s", machine.ID)
 	}
 }

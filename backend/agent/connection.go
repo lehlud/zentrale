@@ -524,11 +524,19 @@ func (engine *Engine) requireConnection(ctx context.Context, agentID string) err
 		}
 		return &ProjectConnectionError{Cause: err, HostKey: result.HostKey}
 	}, func(failure error) {
-		engine.setRunState(agentID, "retrying_connection", failure)
+		engine.reportConnectionRetry(agentID, failure)
 		// Drop stale SSH/readiness receipts, not the VM's persistent disk. A
 		// later attempt must validate a fresh connection and VM generation.
 		engine.releaseConnection(agentID)
 	})
+}
+
+func (engine *Engine) reportConnectionRetry(agentID string, failure error) {
+	phase := "retrying_connection"
+	if waitingForPool(failure) {
+		phase = "waiting_pool"
+	}
+	engine.setRunState(agentID, phase, failure)
 }
 
 func (engine *Engine) releaseConnection(agentID string) {

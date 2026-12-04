@@ -2,10 +2,12 @@ package remote
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"net"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ type Manager struct {
 	// keeps its slot after its parent agent becomes idle or changes machines.
 	leases         map[string]map[string]string
 	gpuLeases      map[string]string
+	poolSearchNext map[string]string
 	workspaceLocks sync.Map
 }
 
@@ -32,9 +35,10 @@ type machineCandidate struct {
 
 func NewManager(connector *Connector) *Manager {
 	return &Manager{
-		Connector: connector,
-		leases:    make(map[string]map[string]string),
-		gpuLeases: make(map[string]string),
+		Connector:      connector,
+		leases:         make(map[string]map[string]string),
+		gpuLeases:      make(map[string]string),
+		poolSearchNext: make(map[string]string),
 	}
 }
 
@@ -141,6 +145,30 @@ func (manager *Manager) ConnectVMFallback(
 	return manager.connect(ctx, project, ownerID, preferredMachine, excludedMachines, true)
 }
 
+// PoolUnavailableError describes the portion of a pool actually checked in a
+// bounded attempt. Keep the underlying errors for retry and trust decisions.
+type PoolUnavailableError struct {
+	PoolID     string
+	Candidates int
+	Checked    int
+	Occupied   int
+	Reserved   int
+	failures   []error
+}
+
+func (failure *PoolUnavailableError) Error() string {
+	message := fmt.Sprintf("no available machine in pool %s (%d/%d checked, %d occupied, %d reserved)",
+		failure.PoolID, failure.Checked, failure.Candidates, failure.Occupied, failure.Reserved)
+	if len(failure.failures) > 0 {
+		message += ": " + failure.failures[0].Error()
+	}
+	return message
+}
+
+func (failure *PoolUnavailableError) Unwrap() []error {
+	return failure.failures
+}
+
 func (manager *Manager) connect(
 	ctx context.Context,
 	project domain.Project,
@@ -170,6 +198,15 @@ func (manager *Manager) connect(
 		candidates = eligible
 	}
 
+	candidates = slices.DeleteFunc(candidates, func(candidate machineCandidate) bool {
+		return excludedMachines[candidate.id]
+	})
+	var unavailable *PoolUnavailableError
+	if len(candidates) > 0 && candidates[0].pool != nil {
+		poolID := candidates[0].pool.ID
+		unavailable = &PoolUnavailableError{PoolID: poolID, Candidates: len(candidates)}
+		candidates = manager.resumePoolSearch(candidates, poolID)
+	}
 	preferCandidate(candidates, preferredMachine)
 
 	manager.Release(ownerID)
@@ -181,17 +218,19 @@ func (manager *Manager) connect(
 	probeEnd := 1
 	var unreachable map[string]error
 	for index, candidate := range candidates {
+		if candidate.pool != nil && index >= probeEnd && ctx.Err() == nil {
+			probeEnd = min(index+probeBatchSize, len(candidates))
+			unreachable = probeDirectPoolRoutes(ctx, candidates[index:probeEnd])
+		}
 		if err := ctx.Err(); err != nil {
 			failures = append(failures, err)
+			if unavailable != nil && errors.Is(err, context.DeadlineExceeded) {
+				manager.rememberPoolSearch(unavailable.PoolID, candidate.id)
+			}
 			break
 		}
-
-		if excludedMachines[candidate.id] {
-			continue
-		}
-		if candidate.pool != nil && index >= probeEnd {
-			probeEnd = min(index+probeBatchSize, len(candidates))
-			unreachable = probeDirectPoolRoutes(ctx, candidates[index:probeEnd], excludedMachines)
+		if unavailable != nil {
+			unavailable.Checked++
 		}
 		if err := unreachable[candidate.id]; err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", candidate.id, err))
@@ -199,6 +238,7 @@ func (manager *Manager) connect(
 		}
 
 		if candidate.pool != nil && !manager.reserve(*candidate.pool, ownerID, candidate.id) {
+			unavailable.Reserved++
 			continue
 		}
 
@@ -229,13 +269,39 @@ func (manager *Manager) connect(
 			return nil, domain.Machine{}, err
 		}
 
+		var occupied *MachineOccupiedError
+		if unavailable != nil && errors.As(err, &occupied) {
+			unavailable.Occupied++
+		}
 		failures = append(failures, fmt.Errorf("%s: %w", candidate.id, err))
 	}
 
+	if unavailable != nil {
+		unavailable.failures = failures
+		return nil, domain.Machine{}, unavailable
+	}
 	if len(failures) == 0 {
 		return nil, domain.Machine{}, errors.New("no available machine: all assigned machines are excluded or reserved")
 	}
 	return nil, domain.Machine{}, fmt.Errorf("no available machine: %w", errors.Join(failures...))
+}
+
+func (manager *Manager) resumePoolSearch(candidates []machineCandidate, poolID string) []machineCandidate {
+	manager.mutex.Lock()
+	next := manager.poolSearchNext[poolID]
+	manager.mutex.Unlock()
+	for index, candidate := range candidates {
+		if index > 0 && candidate.id == next {
+			return slices.Concat(candidates[index:], candidates[:index])
+		}
+	}
+	return candidates
+}
+
+func (manager *Manager) rememberPoolSearch(poolID, candidateID string) {
+	manager.mutex.Lock()
+	defer manager.mutex.Unlock()
+	manager.poolSearchNext[poolID] = candidateID
 }
 
 func BuiltInMicroVMTarget(machine domain.Machine) bool {
@@ -245,7 +311,7 @@ func BuiltInMicroVMTarget(machine domain.Machine) bool {
 
 // Only screen TCP reachability. SSH authentication, host keys, leases and
 // availability are still checked in preference order on the normal path.
-func probeDirectPoolRoutes(ctx context.Context, candidates []machineCandidate, excluded map[string]bool) map[string]error {
+func probeDirectPoolRoutes(ctx context.Context, candidates []machineCandidate) map[string]error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -254,7 +320,7 @@ func probeDirectPoolRoutes(ctx context.Context, candidates []machineCandidate, e
 	var mutex sync.Mutex
 	failed := make(map[string]error)
 	for _, candidate := range candidates {
-		if excluded[candidate.id] || candidate.configured == nil || len(candidate.configured.Jumps) != 0 {
+		if candidate.configured == nil || len(candidate.configured.Jumps) != 0 {
 			continue
 		}
 		workers.Go(func() {
@@ -370,7 +436,8 @@ func validateStableWorkspace(project domain.Project, pool domain.Pool) error {
 func preferCandidate(candidates []machineCandidate, preferredID string) {
 	for index, candidate := range candidates {
 		if candidate.id == preferredID {
-			candidates[0], candidates[index] = candidates[index], candidates[0]
+			copy(candidates[1:index+1], candidates[:index])
+			candidates[0] = candidate
 			return
 		}
 	}
@@ -398,21 +465,44 @@ func (manager *Manager) connectCandidate(ctx context.Context, candidate machineC
 	return connection, machine, nil
 }
 
+//go:embed scripts/availability.py
+var availabilityScript string
+
+type MachineOccupiedError struct {
+	User string
+}
+
+func (failure *MachineOccupiedError) Error() string {
+	return fmt.Sprintf("machine in use by %s", failure.User)
+}
+
 func CheckAvailability(ctx context.Context, connection *Connection, machine domain.Machine) error {
 	if !machine.SingleUser {
 		return nil
 	}
 
-	output, err := Run(ctx, connection, "who | awk '{print $1}' | sort -u")
+	command := "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c " +
+		Quote(availabilityScript) + " " + Quote(machine.User) + "; fi\n" +
+		"sessions=$(who) || exit $?\n" +
+		"printf '\\nZENTRALE_OCCUPANCY:'; printf '%s\\n' \"$sessions\" | awk 'NF { printf \" %s\", $1 } END { print \"\" }'"
+	output, err := Run(ctx, connection, command)
 	if err != nil {
 		return err
 	}
 
-	for _, username := range strings.Fields(output) {
-		if username != machine.User {
-			return fmt.Errorf("machine in use by %s", username)
+	// The command runner combines stdout and stderr. Parse the result record
+	// so that shell startup diagnostics cannot be mistaken for login names.
+	for line := range strings.SplitSeq(output, "\n") {
+		users, found := strings.CutPrefix(line, "ZENTRALE_OCCUPANCY:")
+		if !found {
+			continue
 		}
+		for _, username := range strings.Fields(users) {
+			if username != machine.User {
+				return &MachineOccupiedError{User: username}
+			}
+		}
+		return nil
 	}
-
-	return nil
+	return errors.New("machine occupancy check did not return a result")
 }

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/lklehnert/zentrale/datastore"
 	"io"
 	"strings"
 	"time"
 
+	"github.com/lklehnert/zentrale/datastore"
 	"github.com/lklehnert/zentrale/domain"
 	"github.com/lklehnert/zentrale/remote"
 )
@@ -473,6 +473,7 @@ func (engine *Engine) monitorOccupancy(
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	previouslyOccupied := false
 
 	for {
 		select {
@@ -483,23 +484,28 @@ func (engine *Engine) monitorOccupancy(
 			err := remote.CheckAvailability(probeContext, connection, machine)
 			cancel()
 
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				if connection.DaemonEnabled() && errors.Is(err, context.DeadlineExceeded) {
-					continue
-				}
-				running.mu.Lock()
-				running.terminationReason = "machine became unavailable or another user logged in"
-				running.mu.Unlock()
-				engine.Emit("failover", running.job.AgentID, map[string]string{
-					"unavailableMachine": machine.ID,
-				})
-				running.cancel()
-
+			if ctx.Err() != nil {
 				return
 			}
+			var occupied *remote.MachineOccupiedError
+			if !errors.As(err, &occupied) {
+				// Only a positive occupancy check can confirm competition. The
+				// job's own execution stream handles connection failures.
+				previouslyOccupied = false
+				continue
+			}
+			if !previouslyOccupied {
+				previouslyOccupied = true
+				continue
+			}
+			running.mu.Lock()
+			running.terminationReason = occupied.Error()
+			running.mu.Unlock()
+			engine.Emit("failover", running.job.AgentID, map[string]string{
+				"unavailableMachine": machine.ID,
+			})
+			running.cancel()
+			return
 		}
 	}
 }
