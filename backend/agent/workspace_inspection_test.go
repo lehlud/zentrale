@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -20,12 +21,21 @@ func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.
 	var captures atomic.Int32
 	reviews := 0
 	allowed := false
+	var revised atomic.Bool
+	expectedPaths := []string{"a.txt", "b.txt"}
 	provider := providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
 		reviews++
 		prompt := JSON(request.Messages)
-		if !strings.Contains(prompt, "snapshotSha256") || !strings.Contains(prompt, "a.txt") ||
-			!strings.Contains(prompt, "b.txt") || strings.Contains(prompt, "private file contents") {
-			t.Errorf("review must cover both paths and their captured result without copying file contents")
+		if !strings.Contains(prompt, "snapshotSha256") || strings.Contains(prompt, "private file contents") {
+			t.Error("review must bind the captured result without copying file contents")
+		}
+		for _, path := range expectedPaths {
+			if !strings.Contains(prompt, path) {
+				t.Errorf("review omitted %s", path)
+			}
+		}
+		if len(expectedPaths) == 1 && strings.Contains(prompt, "b.txt") {
+			t.Error("the unchanged observation was sent for another review")
 		}
 		return providers.Result{Text: fmt.Sprintf(`{"allowed":%t,"reason":"denied","blanket":false}`, allowed)}, nil
 	})
@@ -38,7 +48,23 @@ func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.
 		if strings.Contains(command, "--share-net") {
 			t.Error("workspace inspection requested network access")
 		}
-		fmt.Fprintln(stdout, `{"items":[{"content":"private file contents"},{"content":"second file contents"}]}`)
+		var items []workspaceInspectionItem
+		if err := json.NewDecoder(stdin).Decode(&items); err != nil {
+			t.Errorf("capture: %v", err)
+			return 1
+		}
+		results := make([]map[string]string, 0, len(items))
+		for _, item := range items {
+			content := "second file contents"
+			if item.Path == "a.txt" {
+				content = "private file contents"
+				if revised.Load() {
+					content += " changed"
+				}
+			}
+			results = append(results, map[string]string{"path": item.Path, "content": content})
+		}
+		fmt.Fprintln(stdout, JSON(map[string]any{"items": results}))
 		return 0
 	})
 	machine, err := engine.Remote.Connector.Machine(project.MachineIDs[0])
@@ -51,6 +77,7 @@ func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.
 	}
 
 	batch := `{"items":[{"action":"read","path":"a.txt"},{"action":"read","path":"b.txt"}]}`
+	ctx := withToolFeedback(t.Context())
 	for _, invalid := range []string{
 		`{"items":[{"action":"read","path":"../outside"}]}`,
 		`{"items":[{"action":"exec","path":"."}]}`,
@@ -68,7 +95,7 @@ func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.
 	}
 
 	call := providers.Call{Name: "harness", Arguments: map[string]any{"action": workspaceInspectionAction, "arguments": batch}}
-	if result, err := engine.dispatch(context.Background(), record, call); result != nil || err == nil || reviews != 1 || captures.Load() != 1 {
+	if result, err := engine.dispatch(ctx, record, call); result != nil || err == nil || reviews != 1 || captures.Load() != 1 {
 		t.Fatal("denied batch returned data or used more than one capture and review", result, err, reviews, captures.Load())
 	}
 
@@ -76,9 +103,31 @@ func TestWorkspaceInspectionBatchesApprovalAndWithholdsDeniedResults(t *testing.
 	call = codeModeCall(workspaceInspectionAction, map[string]any{"items": []map[string]any{
 		{"action": "read", "path": "a.txt"}, {"action": "read", "path": "b.txt"},
 	}})
-	result, err := engine.dispatch(context.Background(), record, call)
+	result, err := engine.dispatch(ctx, record, call)
 	if err != nil || !strings.Contains(JSON(result), "second file contents") || reviews != 2 || captures.Load() != 2 {
 		t.Fatal("approved batch did not return both captured results with one review", result, err, reviews, captures.Load())
+	}
+
+	single := providers.Call{Name: workspaceInspectionAction, Arguments: map[string]any{"items": []map[string]any{{"action": "read", "path": "a.txt"}}}}
+	if result, err = engine.dispatch(ctx, record, single); err != nil || !strings.Contains(JSON(result), "already reviewed") || reviews != 2 || captures.Load() != 3 {
+		t.Fatal("the native tool should reuse the same observation from inside a batch", result, err, reviews, captures.Load())
+	}
+
+	revised.Store(true)
+	expectedPaths = []string{"a.txt"}
+	allowed = false
+	if result, err = engine.dispatch(ctx, record, call); err == nil || result != nil || reviews != 3 {
+		t.Fatal("a changed observation must be reviewed before any result is returned", result, err, reviews)
+	}
+	allowed = true
+	if result, err = engine.dispatch(ctx, record, call); err != nil || !strings.Contains(JSON(result), "contents changed") || reviews != 4 {
+		t.Fatal("a previously denied snapshot must be reviewed again", result, err, reviews)
+	}
+
+	engine.invalidateProjectGrants(record.ProjectID)
+	expectedPaths = []string{"a.txt", "b.txt"}
+	if result, err = engine.dispatch(ctx, record, call); err != nil || reviews != 5 {
+		t.Fatal("new user instructions must require both observations to be reviewed again", result, err, reviews)
 	}
 }
 

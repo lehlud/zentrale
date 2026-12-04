@@ -49,6 +49,7 @@ for (const english of [false, true])
         status: "active",
         requestedStatus: "complete",
         requestReason: "",
+        requestedBlocker: "",
         sourceInputIds: ["PRIVATE_INPUT_ID"],
         revision: 1,
         continuations: 0,

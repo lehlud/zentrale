@@ -21,7 +21,9 @@ func TestProjectObservationsRecognizeOverlappingReadsAcrossTools(t *testing.T) {
 			t.Fatal("feedback before three repeated observations")
 		}
 	}
-	observeProjectToolResult(ctx, "read_file", map[string]any{"content": observationPage(3, 6)})
+	observeProjectToolResult(ctx, workspaceInspectionAction, map[string]any{
+		"items": []any{map[string]any{"content": observationPage(3, 6)}},
+	})
 	if !takeProjectObservation(ctx) {
 		t.Fatal("repeated inspections did not trigger guidance")
 	}

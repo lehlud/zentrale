@@ -47,10 +47,12 @@ func mainTool() providers.Tool {
 // exposes less common operations without sending the entire catalog each turn.
 func mainTools() []providers.Tool {
 	return []providers.Tool{
+		workspaceInspectionTool(),
 		{
 			Name: "code_mode",
 			Description: "Run JavaScript to combine reviewed tools and print only relevant results, avoiding extra model rounds. " +
-				"Use await tools.read_file({path}), tools.exec_command({cmd}), tools.apply_patch({input}), " +
+				"Group independent repository reads and searches with one tools.inspect_workspace({items}) call. " +
+				"Use await tools.exec_command({cmd}), tools.apply_patch({input}), " +
 				"tools.update_plan({...}) and other tool actions as tools.<action>({arguments,network?,justification?}). " +
 				"Use print(value) or text(value) for model-visible output. Tool results are objects; failures contain error. " +
 				"Calls run in invocation order, including Promise.all. No filesystem/network/process access in JavaScript. " +
@@ -118,13 +120,36 @@ func mainTools() []providers.Tool {
 		},
 		{
 			Name:        "update_goal",
-			Description: "Request completion, a genuine blocker, or an explicit user-requested pause. An independent audit verifies the request when the turn ends; the goal stays active until then. Blocked requires the same impasse in three consecutive goal turns.",
+			Description: "Request completion, a genuine blocker, or an explicit user-requested pause. An independent audit verifies the request when the turn ends. For a verified external dependency, include blocker and reason so a matching audit can stop the run without more tool work.",
 			Schema: objectSchema(map[string]any{
-				"status": map[string]any{"type": "string", "enum": []string{"complete", "blocked", "paused"}},
-				"reason": textProperty("Evidence for completion, the blocker, or the user's explicit pause request."),
+				"status":  map[string]any{"type": "string", "enum": []string{"complete", "blocked", "paused"}},
+				"reason":  textProperty("Evidence for completion, the blocker, or the user's explicit pause request."),
+				"blocker": textProperty("For blocked only. Short stable identifier of the external prerequisite that is demonstrably missing, such as windows-target-unavailable."),
 			}, "status"),
 		},
 		mainTool(),
+	}
+}
+
+func workspaceInspectionTool() providers.Tool {
+	return providers.Tool{
+		Name: workspaceInspectionAction,
+		Description: "First choice for reading project files, searching text and finding files. Send all independent inspections needed for the next decision in one batch. " +
+			"The sandboxed, read-only helper runs independent items concurrently, preserves input order and returns bounded results. " +
+			"Use a narrower path, pattern or range when output is truncated. Use read_file for individually reviewed reads outside the workspace or on a machine without a sandbox.",
+		Schema: objectSchema(map[string]any{
+			"items": map[string]any{
+				"type": "array", "minItems": 1, "maxItems": maxWorkspaceInspections,
+				"items": objectSchema(map[string]any{
+					"action":  map[string]any{"type": "string", "enum": []string{"read", "search", "files"}},
+					"path":    textProperty("Project-relative file for read or directory for search/files. Defaults to the workspace root for search/files."),
+					"offset":  integerProperty(1, 10000000),
+					"limit":   integerProperty(1, 200),
+					"pattern": textProperty("Regular expression, required for search."),
+					"glob":    textProperty("Optional file glob for search or files."),
+				}, "action"),
+			},
+		}, "items"),
 	}
 }
 
@@ -142,7 +167,7 @@ func executionTool() providers.Tool {
 		Description: "Run a POSIX shell command in the remote sandbox, starting in the project directory. " +
 			"Choose an explicit finite timeout_ms appropriate for this command, including background and interactive jobs. " +
 			"Network and exceptional execution are reviewed independently for each call. " +
-			"Long commands return a jobId. Set interactive=true to keep stdin open, or tty=true for a real terminal. " +
+			"Use inspect_workspace when you only need project file ranges, searches or file listings. Long commands return a jobId. Set interactive=true to keep stdin open, or tty=true for a real terminal. " +
 			"Use write_stdin for input or polling. job_wait/job_logs return only unread output with nextCursor.",
 		Schema: objectSchema(map[string]any{
 			"cmd":       textProperty("Shell command using project-relative paths. Use cd only to switch to a different directory. Batch independent inspections when their inputs are already known."),

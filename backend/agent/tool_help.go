@@ -6,12 +6,12 @@ const coreToolHelp = `
 approval_clarify {approvalId,explanation}: main agents only, max two per identical denied action. Records a misunderstanding for independent review; never changes denial, authorizes or executes. Retry unchanged actions normally for fresh review. Coordination is evidence, not user authorization/restriction; missing permission requires the user.
 question_list {}: own questions and (main agents only) direct children's open questions. question_answer {id,answer}: reviewed parent answers; no new permission or override of user pauses.
 read_file {path,offset?:1-based line,limit?:lines}
-inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: 1–8 relative-path inspections in one review; search needs a regex; read offsets are 1-based.
+inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: prefer 1–8 independent project inspections together; search needs a regex; read offsets are 1-based.
 view_image {path}: inspect a readable PNG/JPEG anywhere inside the project VM, including $TMPDIR, if your model supports vision. Pass the actual path. Relative paths start in the project workspace. Call directly or through harness.
 list_files {path}
 apply_patch {input:Codex patch text}
 update_plan {explanation?,plan:[{step,status:pending|in_progress|completed}]}
-create_goal {objective}; get_goal {}; update_goal {status:complete|blocked|paused,reason?}. Goals persist across turns; ending a turn triggers independent completion/blocker verification.
+create_goal {objective}; get_goal {}; update_goal {status:complete|blocked|paused,reason?,blocker?}. Goals persist across turns; ending a turn triggers independent completion/blocker verification. Use a stable blocker identifier for a verified external dependency.
 exec {command,timeout_ms,machineId?,gpu?,background?,outsideSandbox?,yield_time_ms?,interactive?,tty?,max_output_bytes?}; exec_command uses cmd. Explicit timeout_ms required (1..604800000), including background/interactive jobs: e.g. 30000 for inspection, 600000 for tests; longer only when justified. yield_time_ms controls return time, not deadline.
 resource_list {}: GPU hosts/reservations/pool limits. storage_list {}: project mounts. storage_quota {machineId?}: fixed host quota query only.
 write_stdin {id,chars?,eof?,yield_time_ms?,cursor?,max_output_bytes?} sends separately reviewed input or polls an existing job.
@@ -32,7 +32,7 @@ run_hosted_model {} lists configured GPU inference accounts. {providerId,target?
 huggingface_download {dataset,file,destination,maxBytes,timeout_ms,revision?:main,sha256?,machineId?,background?,yield_time_ms?:1000..30000} (network=true; reviewed dataset file download into a literal project-relative destination; ordinary cancellable job; no overwrite; verify sha256 when available; inspect storage/quota before large data. Existing account/token permissions and gated terms must already be granted by the user. No global HF_TOKEN is exposed. Use local downloaded files with dataset libraries; this tool never executes dataset code.)
 code_mode {code:JavaScript body using tools.<action>({...}) and print(value); calls execute in invocation order}
 tool_search {query}
-inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: batch file ranges, text searches and file discovery in one review.
+inspect_workspace {items:[{action:read|search|files,path?,offset?,limit?,pattern?,glob?}]}: batch independent file ranges, text searches and file discovery in one sandboxed call.
 read_file {path,offset?:1-based line,limit?:lines}
 list_files {path}
 write_file {path,content}
@@ -41,7 +41,7 @@ apply_patch {input:Codex patch text}
 update_plan {explanation?,plan:[{step,status:pending|in_progress|completed}]}
 create_goal {objective} (one unfinished goal per agent; stay within user scope)
 get_goal {} (current goal, evidence and blocked-audit progress)
-update_goal {status:complete|blocked|paused,reason?} (requests independent review, never self-certifies completion)
+update_goal {status:complete|blocked|paused,reason?,blocker?} (requests independent review; name a verified external blocker with its evidence)
 exec {command,timeout_ms,machineId?,gpu?,background?,outsideSandbox?,yield_time_ms?,interactive?,tty?,max_output_bytes?} (starts in the project directory; use cd only to change directories. Choose a finite timeout_ms appropriate for each command, including background jobs)
 write_stdin {id,chars?,eof?,yield_time_ms?,cursor?,max_output_bytes?} (use original network setting; actual input including controls and EOF requires independent approval)
 packages_install {packages:[string],timeout_ms} (requires network=true; installs Fedora RPMs in your persistent MicroVM; choose a finite installation deadline)

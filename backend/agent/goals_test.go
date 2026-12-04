@@ -309,6 +309,41 @@ func TestGoalBlockedAuditRequiresThreeConsecutiveChecksAndResetsOnResume(t *test
 	}
 }
 
+func TestGoalStopsAfterIndependentConfirmationOfProposedBlocker(t *testing.T) {
+	engine, record := testEngine(t, nil)
+	var mainTurns, audits int
+	engine.Provider = providerFunction(func(_ context.Context, request providers.Request) (providers.Result, error) {
+		if request.System == goalReviewInstructions {
+			audits++
+			if !strings.Contains(JSON(request.Messages), "windows-target-unavailable") {
+				t.Error("the audit did not receive the proposed blocker")
+			}
+			return goalVerdict("blocked", "The acceptance machine is unavailable", "The only assigned machine is a Linux VM and the Windows logs were not provided", "", "windows-target-unavailable"), nil
+		}
+		mainTurns++
+		switch mainTurns {
+		case 1:
+			return providers.Result{Calls: []providers.Call{{ID: "goal", Name: "create_goal", Arguments: map[string]any{"objective": "Implement and verify on Windows"}}}}, nil
+		case 2:
+			return providers.Result{Calls: []providers.Call{{ID: "blocker", Name: "update_goal", Arguments: map[string]any{
+				"status": "blocked", "blocker": "windows-target-unavailable", "reason": "The assigned workspace is on Linux and no Windows acceptance logs are available",
+			}}}}, nil
+		default:
+			return providers.Result{Text: "The Windows acceptance test needs the target or its logs."}, nil
+		}
+	})
+	if err := engine.Prompt(record.ID, "Go as far as the configured environment allows and run the Windows acceptance test."); err != nil {
+		t.Fatal(err)
+	}
+	if final := waitForAgent(t, engine, record.ID); final.Status != "blocked" {
+		t.Fatal(final)
+	}
+	goal, err := engine.CurrentGoal(record.ID)
+	if err != nil || goal.Status != "blocked" || goal.BlockedAttempts != 1 || goal.Continuations != 0 || mainTurns != 3 || audits != 1 {
+		t.Fatal(goal, err, mainTurns, audits)
+	}
+}
+
 func TestInvalidGoalAuditCannotCompleteOrBlockAUserTask(t *testing.T) {
 	for _, response := range []string{
 		`{"allowed":true,"reason":"","blanket":false}`,

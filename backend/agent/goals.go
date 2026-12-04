@@ -135,8 +135,14 @@ func (engine *Engine) goalTool(record domain.Agent, action string, args map[stri
 	if len(reason) > 8000 {
 		return nil, errors.New("goal reason exceeds 8000 bytes")
 	}
+	blocker := strings.ToLower(strings.TrimSpace(stringArg(args, "blocker")))
+	if blocker != "" && (status != "blocked" || reason == "" || len(blocker) > 80 || strings.ContainsFunc(blocker, func(value rune) bool {
+		return (value < 'a' || value > 'z') && (value < '0' || value > '9') && value != '-' && value != '_'
+	})) {
+		return nil, errors.New("blocker requires a blocked request, evidence in reason, and a short identifier using letters, digits, hyphens or underscores")
+	}
 
-	goal.RequestedStatus, goal.RequestReason = status, reason
+	goal.RequestedStatus, goal.RequestReason, goal.RequestedBlocker = status, reason, blocker
 	goal.Revision++
 	goal.UpdatedAt = time.Now().UTC()
 
@@ -169,7 +175,7 @@ func (engine *Engine) goalInputWrites(agentID string, inputIDs []string) ([]data
 		}
 	}
 
-	goal.RequestedStatus, goal.RequestReason = "", ""
+	goal.RequestedStatus, goal.RequestReason, goal.RequestedBlocker = "", "", ""
 	goal.Blocker, goal.BlockedAttempts = "", 0
 	goal.Revision++
 	goal.UpdatedAt = time.Now().UTC()
@@ -184,7 +190,7 @@ func (engine *Engine) resumeGoalWrites(agentID string) ([]datastore.ResourceWrit
 	}
 
 	goal.Status = "active"
-	goal.RequestedStatus, goal.RequestReason = "", ""
+	goal.RequestedStatus, goal.RequestReason, goal.RequestedBlocker = "", "", ""
 	goal.Blocker, goal.BlockedAttempts = "", 0
 	goal.Revision++
 	goal.UpdatedAt = time.Now().UTC()
@@ -223,7 +229,7 @@ func (engine *Engine) CancelGoal(agentID, goalID string) error {
 	}
 
 	goal.Status, goal.Reason = "cancelled", "Cancelled by the user"
-	goal.RequestedStatus, goal.RequestReason = "", ""
+	goal.RequestedStatus, goal.RequestReason, goal.RequestedBlocker = "", "", ""
 	goal.Revision++
 	goal.UpdatedAt = time.Now().UTC()
 	writes := goalWrites(*goal)

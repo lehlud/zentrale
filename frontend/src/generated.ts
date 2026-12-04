@@ -218,6 +218,7 @@ export type Goal = {
   objective: string;
   origin: string;
   reason: string;
+  requestedBlocker: string;
   requestedStatus: string;
   requestReason: string;
   revision: number;

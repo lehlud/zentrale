@@ -13,6 +13,7 @@ import (
 )
 
 const workspaceInspectionAction = "inspect_workspace"
+const maxWorkspaceInspections = 8
 
 type workspaceInspectionItem struct {
 	Action  string `json:"action"`
@@ -34,8 +35,8 @@ func workspaceInspectionItems(request interaction) ([]workspaceInspectionItem, e
 	if err := decoder.Decode(&items); err != nil {
 		return nil, fmt.Errorf("invalid workspace inspection items: %w", err)
 	}
-	if len(items) < 1 || len(items) > 8 {
-		return nil, errors.New("inspect_workspace requires 1–8 items")
+	if len(items) < 1 || len(items) > maxWorkspaceInspections {
+		return nil, fmt.Errorf("inspect_workspace requires 1–%d items", maxWorkspaceInspections)
 	}
 
 	for index := range items {
@@ -96,20 +97,47 @@ func (engine *Engine) inspectWorkspace(ctx context.Context, agent domain.Agent, 
 		return nil, errors.New("user instructions changed; request the workspace inspection again")
 	}
 
-	// Review the full batch once, binding the decision to the exact captured
-	// result. Only the harness sees the observation before approval.
-	request.Arguments = map[string]any{
-		"items": items, "sandbox": snapshot["sandbox"], "machineId": snapshot["machineId"],
-		"snapshotSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(JSON(snapshot)))),
+	results, ok := snapshot["items"].([]any)
+	if !ok || len(results) != len(items) {
+		return nil, errors.New("workspace inspection returned an invalid result count")
 	}
-	if _, err := engine.approve(ctx, agent, request); err != nil {
-		return nil, err
+	machine, sandbox := snapshot["machineId"], snapshot["sandbox"]
+	state, _ := ctx.Value(toolFeedbackKey{}).(*toolFeedback)
+	var pendingItems []workspaceInspectionItem
+	var pendingResults []any
+	var pendingKeys [][32]byte
+	for index, item := range items {
+		key := sha256.Sum256([]byte(JSON([]any{agent.ID, agent.ProjectID, revision, machine, sandbox, request.Justification, item, results[index]})))
+		if state != nil && state.workspaceInspectionReviewed(key) {
+			continue
+		}
+		pendingItems = append(pendingItems, item)
+		pendingResults = append(pendingResults, results[index])
+		pendingKeys = append(pendingKeys, key)
+	}
+
+	// Review only new observations, binding the decision to their exact bytes.
+	// A denial still withholds the entire result from the calling agent.
+	if len(pendingItems) > 0 {
+		request.Arguments = map[string]any{
+			"items": pendingItems, "sandbox": sandbox, "machineId": machine,
+			"snapshotSha256": fmt.Sprintf("%x", sha256.Sum256([]byte(JSON(pendingResults)))),
+		}
+		if _, err := engine.approve(ctx, agent, request); err != nil {
+			return nil, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if engine.instructionRevision(agent.ProjectID) != revision {
 		return nil, errors.New("user instructions changed; request the workspace inspection again")
+	}
+	snapshot = map[string]any{"items": results, "machineId": machine, "sandbox": sandbox}
+	if len(pendingItems) == 0 {
+		snapshot["observation"] = "Every result is identical to an observation already reviewed in this instruction scope. Reuse known findings for the next step or request an inspection that can provide new evidence."
+	} else if state != nil {
+		state.rememberWorkspaceInspections(pendingKeys)
 	}
 	return snapshot, nil
 }

@@ -45,6 +45,15 @@ func observeProjectToolResult(ctx context.Context, action string, result any) {
 		}
 	case "read_file":
 		output = stringArg(values, "content")
+	case workspaceInspectionAction:
+		items, _ := values["items"].([]any)
+		var contents strings.Builder
+		for _, item := range items {
+			observation, _ := item.(map[string]any)
+			contents.WriteString(stringArg(observation, "content"))
+			contents.WriteByte('\n')
+		}
+		output = contents.String()
 	}
 	if output == "" {
 		return

@@ -461,7 +461,7 @@ func (engine *Engine) Stop(agentID string) error {
 
 	if goal != nil && goal.Status == "active" {
 		goal.Status, goal.Reason = "paused", "Paused by the user"
-		goal.RequestedStatus, goal.RequestReason = "", ""
+		goal.RequestedStatus, goal.RequestReason, goal.RequestedBlocker = "", "", ""
 		goal.Revision++
 		goal.UpdatedAt = time.Now().UTC()
 		writes = append(writes, goalWrites(*goal)...)

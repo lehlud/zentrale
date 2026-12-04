@@ -10,9 +10,10 @@ type Goal struct {
 	Objective string `json:"objective"`
 	Origin    string `json:"origin"`
 
-	Status          string `json:"status"`
-	RequestedStatus string `json:"requestedStatus"`
-	RequestReason   string `json:"requestReason"`
+	Status           string `json:"status"`
+	RequestedStatus  string `json:"requestedStatus"`
+	RequestReason    string `json:"requestReason"`
+	RequestedBlocker string `json:"requestedBlocker,omitempty"`
 
 	SourceInputIDs []string `json:"sourceInputIds"`
 	Revision       int      `json:"revision"`

@@ -9,14 +9,35 @@ import (
 
 type toolFeedbackKey struct{}
 type toolFeedback struct {
-	mutex        sync.Mutex
-	fingerprint  [32]byte
-	count        int
-	observations projectObservations
+	mutex                sync.Mutex
+	fingerprint          [32]byte
+	count                int
+	observations         projectObservations
+	workspaceInspections map[[32]byte]bool
 }
 
 func withToolFeedback(ctx context.Context) context.Context {
 	return context.WithValue(ctx, toolFeedbackKey{}, &toolFeedback{})
+}
+
+// Reuse covers only the exact observation already disclosed to this agent.
+// A new snapshot is captured before lookup and a new instruction revision uses
+// a distinct key, even when the file contents have not changed.
+func (state *toolFeedback) workspaceInspectionReviewed(scope [32]byte) bool {
+	state.mutex.Lock()
+	defer state.mutex.Unlock()
+	return state.workspaceInspections[scope]
+}
+
+func (state *toolFeedback) rememberWorkspaceInspections(keys [][32]byte) {
+	state.mutex.Lock()
+	defer state.mutex.Unlock()
+	if state.workspaceInspections == nil || len(state.workspaceInspections)+len(keys) > 64 {
+		state.workspaceInspections = make(map[[32]byte]bool)
+	}
+	for _, key := range keys {
+		state.workspaceInspections[key] = true
+	}
 }
 
 // Only local argument-validation failures prove that execution did not start.

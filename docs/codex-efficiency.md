@@ -68,8 +68,9 @@ oder einen erfolgreichen Live-Aufruf mit beliebigen OpenAI-Zugangsdaten.
 
 1. Ein unabhängiger Approver pro Hauptagentenfamilie statt neuer Kontexte je
    Subagent. Reviews sind serialisiert, Aktionen weiterhin einzeln geprüft.
-   Das reduziert unnötig getrennte Review-Kontexte; **Freigabeentscheidungen
-   werden nicht gecacht oder wiederverwendet**. Siehe
+   Das reduziert getrennte Review-Kontexte. Bei `inspect_workspace` darf der
+   Agent innerhalb desselben Auftrags bereits geprüfte, exakt übereinstimmende
+   Beobachtungen wieder abrufen. Neue Inhalte und Aktionen werden geprüft. Siehe
    [shared-auto-approver.md](shared-auto-approver.md).
 2. Bereits vorbereitete Sandbox/Checkouts werden bei unveränderter Identität
    und tatsächlich gesunder VM wiederverwendet. Boot-, Konfigurations-,
@@ -156,7 +157,7 @@ Kontrolllesungen; sie ist kein Grund, Änderungen automatisch zu wiederholen.
    8.192 geschätzten Tokens. Vollständige aktuelle Nutzeranweisungen, aktuelle
    Aktion und laufende Inspektionen bleiben separat verpflichtend. Alte Reviews
    bleiben als vollständige Gruppen im Audit erhalten und sind nachlesbar.
-   Entscheidungen werden weiterhin einzeln getroffen, nicht wiederverwendet.
+   Entscheidungen für neue Inhalte und Aktionen werden weiterhin einzeln getroffen.
 2. **Laufzeitänderungen statt wiederholter Vollzustände.** Die Modellansicht
    beginnt mit einem vollständigen Zustand und hängt danach nur geänderte
    Felder an. Änderungen ersetzen ganze Felder; entfernte Felder werden

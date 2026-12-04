@@ -41,6 +41,7 @@ const completed: Goal = {
   status: "complete",
   requestedStatus: "",
   requestReason: "",
+  requestedBlocker: "",
   sourceInputIds: [],
   revision: 2,
   continuations: 0,

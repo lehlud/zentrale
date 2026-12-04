@@ -75,8 +75,9 @@ approver checks original requirements against tool evidence, jobs, subagents,
 and the proposed answer. Missing work produces a next step and the agent
 continues. Action approvals alone are not completion evidence.
 
-A blocker must be revalidated in three consecutive goal turns before work stops
-for an external dependency or required input. Resuming starts that audit again.
+An agent can supply a stable blocker identifier and its evidence. Work stops
+when the independent audit confirms that same external dependency. Other
+blockers require three consecutive matching audits. Resuming resets that audit.
 Technical errors leave goals open. Pausing requires a user request; paused and
 blocked work does not automatically resume after restart.
 
@@ -89,8 +90,13 @@ assistant notes are evidence, not new permission. See
 
 ## Working tools
 
-Frequent tools have direct JSON arguments: `exec_command`, `read_file`,
-`list_files`, `apply_patch`, and `update_plan`. File reads default to 200 lines.
+Frequent tools have direct JSON arguments, including `inspect_workspace`,
+`exec_command`, `read_file`, `list_files`, `apply_patch`, and `update_plan`.
+`inspect_workspace` batches up to eight independent file ranges, searches or
+file listings in the sandbox. One review covers the new results. An exact
+observation already shared with the same agent can be reused during the turn
+when the machine, sandbox and user instructions still match. File reads through
+`read_file` default to 200 lines.
 Patches preserve unrelated content and record real diffs for the UI. Long model
 outputs have bounded previews; `tool_output` retrieves exact omitted sections.
 With `activity`, it also reads the agent's own saved inner Code Mode results.

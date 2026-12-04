@@ -229,6 +229,8 @@ func decodeNativeInteraction(call providers.Call) (interaction, error) {
 			arguments["limit"] = float64(200)
 		}
 	case "list_files", "view_image":
+	case workspaceInspectionAction:
+		requiredArgument = ""
 	case "apply_patch":
 		requiredArgument = "input"
 	case "update_plan":
